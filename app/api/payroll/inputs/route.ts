@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { apiError, fail, ok, requireApiUser } from "@/lib/api";
 import { db } from "@/lib/database";
+import { hasPermissionForScope } from "@/lib/auth";
 import { cleanInput } from "@/lib/payroll-input-rules";
+import { normaliseTable, type TableRow } from "@/lib/paid-days-rules";
 
 // Salary inputs for one salary month: paid leave granted, extra overtime hours, advance deducted, and "no salary".
 // Editable until the month goes to review; the salary run reads them (app/api/payroll/run/route.ts).
@@ -17,7 +19,7 @@ const rowSchema = z.object({
   noSalary: z.boolean(),
   note: z.string().max(300).optional(),
 });
-const saveSchema = z.object({ payrollPeriodId: z.uuid(), rows: z.array(rowSchema).max(500).default([]), holidays: z.array(z.iso.date()).max(12).optional(), reason: z.string().min(3).max(300) });
+const saveSchema = z.object({ payrollPeriodId: z.uuid(), rows: z.array(rowSchema).max(500).default([]), holidays: z.array(z.iso.date()).max(12).optional(), paidDaysTable: z.array(z.object({ from: z.number(), sundays: z.number(), holidays: z.number() })).max(12).nullable().optional(), copyTableToOthers: z.boolean().optional(), reason: z.string().min(3).max(300) });
 
 async function loadPeriod(id: string) {
   const [period] = await db()<Period[]>`SELECT id,business_head_id,period_month::text AS period_month,status FROM payroll_periods WHERE id=${id}`;
@@ -45,7 +47,8 @@ export async function GET(request: Request) {
       WHERE e.business_head_id=${period.business_head_id} AND e.date_joined<=${monthEnd}::date AND (e.last_working_date IS NULL OR e.last_working_date>=${monthStart}::date)
         AND e.status NOT IN ('candidate','preboarding','archived') AND NOT e.payroll_excluded
       ORDER BY e.employee_code`;
-    const [setup] = await sql<{ paid_days_rule: string; holidays: string[] }[]>`SELECT b.paid_days_rule,p.national_holidays::text[] AS holidays FROM business_heads b JOIN payroll_periods p ON p.business_head_id=b.id WHERE p.id=${period.id}`;
+    const [setup] = await sql<{ paid_days_rule: string; holidays: string[]; paid_days_table: TableRow[] | null }[]>`SELECT b.paid_days_rule,p.national_holidays::text[] AS holidays,p.paid_days_table FROM business_heads b JOIN payroll_periods p ON p.business_head_id=b.id WHERE p.id=${period.id}`;
+    const [previous] = await sql<{ period_month: string; paid_days_table: TableRow[] }[]>`SELECT period_month::text AS period_month,paid_days_table FROM payroll_periods WHERE business_head_id=${period.business_head_id} AND period_month<${monthStart}::date AND paid_days_table IS NOT NULL ORDER BY period_month DESC LIMIT 1`;
     const dayFacts = await sql<{ employee_id: string; present: number; paid_leave: number }[]>`
       SELECT a.employee_id,coalesce(sum(CASE WHEN a.status IN ('present','work_from_home','on_duty') THEN 1 WHEN a.status='half_day' THEN 0.5 ELSE 0 END),0)::float AS present,(count(*) FILTER (WHERE a.status='paid_leave'))::float AS paid_leave
       FROM attendance_days a JOIN employees e ON e.id=a.employee_id
@@ -62,6 +65,8 @@ export async function GET(request: Request) {
       year, month,
       paidDaysRule: setup?.paid_days_rule || "marked",
       holidays: setup?.holidays || [],
+      paidDaysTable: setup?.paid_days_table || null,
+      previousTable: previous ? { month: previous.period_month.slice(0, 7), table: previous.paid_days_table } : null,
       suggestedHolidays: calendarHolidays.map(row => row.holiday_date),
       rows: people.map(person => {
         const a = byEmployee.get(person.id);
@@ -96,10 +101,18 @@ export async function PUT(request: Request) {
       const prefix = monthStart.slice(0, 8);
       if (input.holidays.some(day => !day.startsWith(prefix))) return fail("A holiday is outside this salary month", 422);
     }
+    let newTable: TableRow[] | null | undefined;
+    if (input.paidDaysTable === null) newTable = null;
+    else if (input.paidDaysTable) {
+      const checked = normaliseTable(input.paidDaysTable);
+      if (!checked.ok) return fail(checked.message, 422);
+      newTable = checked.table;
+    }
     const allowed = await sql<{ id: string }[]>`SELECT id FROM employees WHERE business_head_id=${period.business_head_id} AND id = ANY(${input.rows.map(row => row.employeeId)}::uuid[])`;
     const allowedIds = new Set(allowed.map(row => row.id));
     const stranger = input.rows.find(row => !allowedIds.has(row.employeeId));
     if (stranger) return fail("One of the people is not in this company", 422);
+    const copied: string[] = []; const skipped: string[] = [];
     const changed = await sql.begin(async tx => {
       let count = 0;
       if (input.holidays) {
@@ -110,6 +123,39 @@ export async function PUT(request: Request) {
           await tx`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,before_data,after_data,reason)
                    VALUES (${user.id},'payroll.holidays','payroll_period',${period.id},${period.business_head_id},${JSON.stringify({ holidays: before?.holidays || [] })}::jsonb,${JSON.stringify({ holidays: days })}::jsonb,${input.reason})`;
           count++;
+        }
+      }
+      if (newTable !== undefined) {
+        const [before] = await tx<{ table: TableRow[] | null }[]>`SELECT paid_days_table AS "table" FROM payroll_periods WHERE id=${period.id}`;
+        if (JSON.stringify(before?.table ?? null) !== JSON.stringify(newTable)) {
+          await tx`UPDATE payroll_periods SET paid_days_table=${newTable === null ? null : JSON.stringify(newTable)}::jsonb WHERE id=${period.id}`;
+          await tx`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,before_data,after_data,reason)
+                   VALUES (${user.id},'payroll.paid_days_table','payroll_period',${period.id},${period.business_head_id},${JSON.stringify({ table: before?.table ?? null })}::jsonb,${JSON.stringify({ table: newTable })}::jsonb,${input.reason})`;
+          count++;
+        }
+        if (input.copyTableToOthers && newTable) {
+          // The same month of the other companies that use the table: only where the month is started, still editable and the login may change it.
+          const [mine] = await tx<{ holidays: string[] }[]>`SELECT national_holidays::text[] AS holidays FROM payroll_periods WHERE id=${period.id}`;
+          const others = await tx<{ id: string; business_head_id: string; name: string; status: string; table: TableRow[] | null; holidays: string[] }[]>`SELECT p.id,p.business_head_id,b.name,p.status::text AS status,p.paid_days_table AS "table",p.national_holidays::text[] AS holidays FROM payroll_periods p JOIN business_heads b ON b.id=p.business_head_id WHERE p.period_month=${monthStart}::date AND p.id<>${period.id} AND b.paid_days_rule='velite_table' AND b.active ORDER BY b.name`;
+          for (const other of others) {
+            if (!EDITABLE.includes(other.status)) { skipped.push(`${other.name} (month is ${other.status.replaceAll("_", " ")})`); continue; }
+            if (!hasPermissionForScope(user, "payroll:write", other.business_head_id)) { skipped.push(`${other.name} (no permission)`); continue; }
+            // National holidays are the same for every company: copy them too where the other company has not added any yet.
+            if (!(other.holidays || []).length && (mine?.holidays || []).length) {
+              await tx`UPDATE payroll_periods SET national_holidays=${mine.holidays}::date[] WHERE id=${other.id}`;
+              await tx`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,before_data,after_data,reason)
+                       VALUES (${user.id},'payroll.holidays','payroll_period',${other.id},${other.business_head_id},${JSON.stringify({ holidays: [] })}::jsonb,${JSON.stringify({ holidays: mine.holidays, copiedFrom: period.id })}::jsonb,${input.reason})`;
+              if (!copied.includes(other.name)) copied.push(other.name);
+            }
+            if (JSON.stringify(other.table ?? null) === JSON.stringify(newTable)) continue;
+            await tx`UPDATE payroll_periods SET paid_days_table=${JSON.stringify(newTable)}::jsonb WHERE id=${other.id}`;
+            await tx`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,before_data,after_data,reason)
+                     VALUES (${user.id},'payroll.paid_days_table','payroll_period',${other.id},${other.business_head_id},${JSON.stringify({ table: other.table ?? null })}::jsonb,${JSON.stringify({ table: newTable, copiedFrom: period.id })}::jsonb,${input.reason})`;
+            if (!copied.includes(other.name)) copied.push(other.name);
+          }
+          const started = new Set(others.map(other => other.business_head_id));
+          const missing = await tx<{ name: string }[]>`SELECT b.name FROM business_heads b WHERE b.paid_days_rule='velite_table' AND b.active AND b.id<>${period.business_head_id} AND NOT (b.id = ANY(${[...started]}::uuid[])) ORDER BY b.name`;
+          for (const company of missing) skipped.push(`${company.name} (salary month not started yet)`);
         }
       }
       for (const row of input.rows) {
@@ -130,6 +176,6 @@ export async function PUT(request: Request) {
       }
       return count;
     });
-    return ok({ changed });
+    return ok({ changed, copiedTo: copied, skipped });
   } catch (error) { return apiError(error); }
 }
