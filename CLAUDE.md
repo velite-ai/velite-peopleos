@@ -851,3 +851,16 @@ document.getElementById('careers-form').addEventListener('submit', async (event)
 - API: `GET/POST /api/staff-items/types`, `PATCH /api/staff-items/types/[id]`, `GET/POST /api/employees/[id]/items`, `PATCH /api/staff-items/[id]`, `POST /api/staff-items/[id]/status`, `GET /api/staff-items`, `GET/POST /api/staff-items/stock`.
 - The older `assets` / `asset_transactions` tables and `/api/assets` (one serial-numbered item to one person, no screen) are unchanged and unused.
 - Not built: purchase prices / depreciation, low-stock alerts, a signed acknowledgement letter, barcode scanning.
+
+---
+
+## 47. A paid-days table typed for each month — Dec 2026
+
+The accountant's November 2026 table is set by hand (bands 0 / 7 / 13 / 17 / 19 / 21 days present grant 0 / 1 / 2 / 3 / 4 / 5 Sundays; November has 5 Sundays), not by the percentages of §40, so the table can now be **typed for each salary month**.
+- **Salary → pick the month → Salary inputs → "Table for <month>"**: *Type this month's table* (starts from the automatic table), *Use <last month>'s table*, *Use the automatic table*. Each row = **days present from**, **Sundays granted**, **Holidays granted**; a row applies until the next row starts (half days count: 7 starts the row, 6.5 is still in the row before; the screen shows "up to"). A row from 0 is added when the lowest row starts higher. More days present must never grant fewer Sundays or holidays. Up to 12 rows. A hint warns when national holidays are added but no row grants a holiday, and that a row cannot grant more Sundays than the month has.
+- **Stored per salary month** in `payroll_periods.paid_days_table` (migration 035; `NULL` = the automatic table). Saved with the other inputs (`PUT /api/payroll/inputs`, `paidDaysTable`; `null` clears it), audited as `payroll.paid_days_table` (before / after). Editable until the month goes to approval, like the other inputs.
+- **Tick box "Also use this table … for the other companies' <month>"** (on by default, `copyTableToOthers`): copies the table to the same month of the other `velite_table` companies whose month is started and still editable and where the login has `payroll:write`; it also copies the national holidays where that company has none yet. The save message lists the companies done and those not copied (month not started, locked, no permission).
+- **The salary run** (`app/api/payroll/run/route.ts`) passes the month's table to `computePaidDays`; the trace says `table: 'typed for this month'` or `'automatic'`. Everything else in §40 is unchanged: only Sundays and holidays inside the person's employment count, joined after the 7th / left during the month = working days only, paid leave on top, *Pay nothing*.
+- Rules and checks: `normaliseTable`, `rowEnd`, `tableFromBands` in `lib/paid-days-rules.ts` (unit tested in `tests/paid-days-rules.test.mjs`); screen `components/payroll-inputs.tsx`.
+- Which companies use the paid-days table is `business_heads.paid_days_rule`: checked on 6 Dec 2026, **Others 1, Velite India and Velite Sciences Pvt Ltd were all on `velite_table`** (not Others 1 only as §40 says).
+

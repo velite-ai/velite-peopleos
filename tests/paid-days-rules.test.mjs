@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bandsFor, computePaidDays, monthCalendar } from "../lib/paid-days-rules.ts";
+import { bandsFor, computePaidDays, monthCalendar, normaliseTable, rowEnd, tableFromBands } from "../lib/paid-days-rules.ts";
 
 const OCT = ["2026-10-02", "2026-10-20"];
 const base = { year: 2026, month: 10, joinDate: "2025-01-01", lastWorkingDate: null, presentDays: 0, paidLeaveMarked: 0, paidLeaveInput: 0, holidays: OCT, noSalary: false };
@@ -85,4 +85,71 @@ test("the table scales to another month: November 2026 has 5 Sundays and (say) 1
 test("a holiday that falls on a Sunday is counted once, as a Sunday", () => {
   const c = monthCalendar(2026, 10, ["2026-10-04", "2026-10-20"]);
   assert.equal(c.holidays.length, 1); assert.equal(c.workingDays, 26);
+});
+
+// ---- A table typed for the month (November 2026: 30 days, 5 Sundays, 2 holidays) ----
+const NOV = ["2026-11-10", "2026-11-24"];
+const nov = { year: 2026, month: 11, joinDate: "2025-01-01", lastWorkingDate: null, presentDays: 0, paidLeaveMarked: 0, paidLeaveInput: 0, holidays: NOV, noSalary: false };
+const NOV_TABLE = [{ from: 0, sundays: 0, holidays: 0 }, { from: 7, sundays: 1, holidays: 0 }, { from: 13, sundays: 2, holidays: 1 }, { from: 17, sundays: 3, holidays: 1 }, { from: 19, sundays: 4, holidays: 2 }, { from: 21, sundays: 5, holidays: 2 }];
+const novDays = overrides => computePaidDays({ ...nov, table: NOV_TABLE, ...overrides });
+
+test("November 2026 has 5 Sundays and 23 working days with two holidays", () => {
+  const c = monthCalendar(2026, 11, NOV);
+  assert.equal(c.calendarDays, 30); assert.deepEqual(c.sundays, ["2026-11-01", "2026-11-08", "2026-11-15", "2026-11-22", "2026-11-29"]);
+  assert.equal(c.workingDays, 23);
+});
+
+test("a typed table grants Sundays by the row the days present fall in (half days included)", () => {
+  const sundays = present => novDays({ presentDays: present }).sundaysGranted;
+  assert.deepEqual([0, 3, 6, 6.5].map(sundays), [0, 0, 0, 0]);
+  assert.deepEqual([7, 10, 12, 12.5].map(sundays), [1, 1, 1, 1]);
+  assert.deepEqual([13, 16, 16.5].map(sundays), [2, 2, 2]);
+  assert.deepEqual([17, 18, 18.5].map(sundays), [3, 3, 3]);
+  assert.deepEqual([19, 20, 20.5].map(sundays), [4, 4, 4]);
+  assert.deepEqual([21, 22, 23].map(sundays), [5, 5, 5]);
+});
+
+test("a typed table grants holidays too, and the payable days add up", () => {
+  const full = novDays({ presentDays: 22 }); assert.equal(full.holidaysGranted, 2); assert.equal(full.payableDays, 29);
+  assert.equal(novDays({ presentDays: 23 }).payableDays, 30);
+  const mid = novDays({ presentDays: 14 }); assert.equal(mid.sundaysGranted, 2); assert.equal(mid.holidaysGranted, 1); assert.equal(mid.payableDays, 17);
+  assert.equal(novDays({ presentDays: 5 }).payableDays, 5);
+});
+
+test("a typed table is still limited by the person's employment and the joining / leaving rules", () => {
+  const joined5th = novDays({ joinDate: "2026-11-05", presentDays: 22 });   // Sundays after the 5th: 8, 15, 22, 29
+  assert.equal(joined5th.sundaysGranted, 4); assert.equal(joined5th.holidaysGranted, 2);
+  const joined9th = novDays({ joinDate: "2026-11-09", presentDays: 20 });
+  assert.equal(joined9th.eligible, false); assert.equal(joined9th.sundaysGranted, 0); assert.equal(joined9th.payableDays, 20);
+  const left = novDays({ lastWorkingDate: "2026-11-20", presentDays: 15 });
+  assert.equal(left.eligible, false); assert.equal(left.payableDays, 15);
+  assert.equal(novDays({ presentDays: 22, noSalary: true }).payableDays, 0);
+});
+
+test("without a typed table the automatic table is used, as before", () => {
+  assert.deepEqual(days({ presentDays: 22 }), computePaidDays({ ...base, presentDays: 22, table: null }));
+  assert.equal(computePaidDays({ ...base, presentDays: 22, table: [] }).payableDays, 28);
+});
+
+test("a typed table is checked and tidied", () => {
+  const ok = normaliseTable([{ from: 13, sundays: 2, holidays: 1 }, { from: 7, sundays: 1, holidays: 0 }]);
+  assert.equal(ok.ok, true); assert.deepEqual(ok.table, [{ from: 0, sundays: 0, holidays: 0 }, { from: 7, sundays: 1, holidays: 0 }, { from: 13, sundays: 2, holidays: 1 }]);
+  assert.equal(normaliseTable([{ from: 0, sundays: 0, holidays: 0 }, { from: 7.5, sundays: 1, holidays: 0 }]).ok, true);
+  assert.match(normaliseTable([]).message, /at least one/i);
+  assert.match(normaliseTable([{ from: 7, sundays: 1, holidays: 0 }, { from: 7, sundays: 2, holidays: 0 }]).message, /own start/);
+  assert.match(normaliseTable([{ from: 0, sundays: 2, holidays: 0 }, { from: 7, sundays: 1, holidays: 0 }]).message, /fewer Sundays/);
+  assert.match(normaliseTable([{ from: 0, sundays: 0, holidays: 2 }, { from: 7, sundays: 0, holidays: 1 }]).message, /fewer holidays/);
+  assert.match(normaliseTable([{ from: -1, sundays: 0, holidays: 0 }]).message, /0 to 31/);
+  assert.match(normaliseTable([{ from: 7.25, sundays: 0, holidays: 0 }]).message, /0 to 31/);
+  assert.match(normaliseTable([{ from: 7, sundays: 1.5, holidays: 0 }]).message, /Sundays/);
+  assert.match(normaliseTable([{ from: 7, sundays: 1, holidays: 9 }]).message, /Holidays/);
+  assert.match(normaliseTable(Array.from({ length: 13 }, (_, i) => ({ from: i, sundays: 0, holidays: 0 }))).message, /12 rows/);
+});
+
+test("each row ends just below the next one starts; the automatic table can be copied as rows", () => {
+  assert.deepEqual(NOV_TABLE.map((_, index) => rowEnd(NOV_TABLE, index)), [6.5, 12.5, 16.5, 18.5, 20.5, null]);
+  const rows = tableFromBands(monthCalendar(2026, 10, OCT));
+  assert.deepEqual(rows.map(r => [r.from, r.sundays, r.holidays]), [[0, 0, 0], [8, 0, 0], [10, 1, 0], [13.5, 2, 1], [17.5, 3, 2], [22, 4, 2]]);
+  assert.equal(normaliseTable(rows).ok, true);
+  assert.equal(computePaidDays({ ...base, presentDays: 22, table: rows }).payableDays, days({ presentDays: 22 }).payableDays);
 });

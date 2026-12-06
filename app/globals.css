@@ -487,4 +487,14 @@ main[data-area="diwali-gifts"]{page:diwali}
 .items-people-list input{width:18px;height:18px;flex:none}
 .items-people-list b{display:block}
 .items-people-list small{display:block;color:#5b6a62;font-size:13px}
+/* Paid-days table typed for a salary month */
+.paid-days-table{margin-top:12px;padding-top:10px;border-top:1px solid #e0e6e2}
+.paid-days-table-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.paid-days-table-actions{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.paid-days-table-grid{display:grid;grid-template-columns:minmax(120px,1fr) minmax(90px,.8fr) minmax(120px,1fr) minmax(120px,1fr) 44px;gap:6px 10px;align-items:center;margin-top:10px;max-width:760px}
+.paid-days-table-grid .th{font-size:12px;font-weight:700;color:#4d5a53}
+.paid-days-table-row{display:contents}
+.paid-days-table-grid input{width:100%;height:40px;border:1px solid #cdd6d1;border-radius:8px;padding:0 10px;font-size:16px;background:#fff}
+.paid-days-table-grid .muted{color:#4d5a53;font-size:15px}
+.paid-days-table-add{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:10px}
 
