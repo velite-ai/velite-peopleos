@@ -876,3 +876,12 @@ Steps turn green by themselves and the current one shows what to do and one butt
 - Screen: `components/payroll-guide.tsx`; shown from `components/payroll-workspace.tsx` (it reads `/api/auth/me` for the Super Administrator role; other roles see the old screen only). When a company is not chosen ("All Velite") it shows a one-line hint.
 - Not built yet (part 2): uploading the outsourced agency's salary sheet for Healthcare and Pharmaceuticals and showing, person by person, where the app's calculation differs from the sheet. The sheet stays the final authority; the app only flags differences.
 - **Send back / table check (Dec 2026):** at step 5 (*Lock the salary*) the guide has **Send back to change inputs** (`POST /api/payroll/approve` with `decision: "return"`, the existing route; status goes back to `open`, approvals cancelled, audited as `payroll.return`), so an approved month can be corrected and calculated again. Steps 4 and 5 also show **"Paid-days table used"** (`describeTable` in `lib/salary-guide-rules.ts`; `period.tableText` from the guide endpoint) for companies on `velite_table`. Why: on 6 Dec 2026 Others 1 November was approved with the automatic table saved as "typed for this month" (it is what *Type this month's table* copies), not the accountant's 0 / 7 / 13 / 17 / 19 / 21 table. After pressing *Type this month's table*, always edit the rows.
+
+---
+
+## 49. Print, PDF and Excel of the salary register — Dec 2026
+
+**Salary → pick a salary month → Employee payroll register** now has **Print**, **Download PDF** and **Download for Excel** (shown when the month has results). They use the rows on screen: A4 landscape, sorted A to Z by name, columns Days paid / Gross / PF / ESI / Welfare fund / Advance / Deductions / Net payable and a total row; the PDF title carries company, month, status and pay date. **Print** makes the same PDF in a hidden frame and opens the browser's print box; the Excel file (CSV with BOM, formulas defused) holds plain numbers.
+- Rules and wording: `lib/payroll-register-report.ts` (unit tested, `tests/payroll-register-report.test.mjs`); PDF writer is `lib/table-pdf.ts` (shared with the Diwali reports; amounts print as "Rs 1,20,000"). Screen: `registerOutput` in `components/payroll-workspace.tsx`. No API or data change.
+- Not built: signature column, per-person payslip PDFs (payslips are made by the worker when a month is locked), page header with the paid-days table used.
+
