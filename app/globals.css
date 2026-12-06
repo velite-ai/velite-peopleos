@@ -506,3 +506,4 @@ main[data-area="diwali-gifts"]{page:diwali}
 .guide-body{margin-top:10px;padding:14px 16px;background:#f7f8f6;border:1px solid #e6eae6;border-radius:10px;max-width:900px}.guide-body p{margin:0 0 12px;font-size:15px;line-height:1.55;color:#33403a}.guide-body .primary{height:40px;padding:0 20px;font-size:16px}.guide-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.guide-actions .secondary{height:40px}
 .guide-warn{background:#fff6e6;border:1px solid #f0d9a8;border-radius:8px;padding:10px 12px;color:#6b4a10}.guide-warn ul{margin:6px 0 0;padding-left:20px}.guide-warn li{margin:2px 0}.guide-ok{color:#23724f}.guide-body .guide-field{margin:0 0 12px}
 @media(max-width:760px){.salary-guide .panel-head{flex-direction:column;align-items:flex-start;gap:10px}.guide-steps{padding:4px 14px 14px}}
+.guide-table-used{background:#eef4ff;border:1px solid #cfdcf3;border-radius:8px;padding:9px 12px;color:#2c4670;font-size:15px}

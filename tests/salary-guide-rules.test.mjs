@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { currentStepIndex, defaultGuideMonth, defaultPayDate, flagResults, guideSteps, monthEnd } from "../lib/salary-guide-rules.ts";
+import { describeTable, currentStepIndex, defaultGuideMonth, defaultPayDate, flagResults, guideSteps, monthEnd } from "../lib/salary-guide-rules.ts";
 
 const state = (attendance, periodStatus, unmarked = 0) => ({ attendance, periodStatus, unmarked });
 
@@ -50,4 +50,9 @@ test("flags: no days, zero take-home, and a big change from last month", () => {
     { employee_code: "6", employee_name: "F", payable_days: 30, net_pay: 21000, prior_net: null },
   ]);
   assert.deepEqual(flags.map(flag => [flag.code, flag.reason]), [["1", "0 days paid"], ["2", "Take-home is ₹0"], ["3", "Down 40% from last month"], ["4", "Up 30% from last month"]]);
+});
+
+test("describeTable gives one readable line", () => {
+  assert.match(describeTable(null), /automatic/);
+  assert.equal(describeTable([{ from: 0, sundays: 0, holidays: 0 }, { from: 7, sundays: 1, holidays: 0 }, { from: 13, sundays: 2, holidays: 1 }, { from: 21, sundays: 5, holidays: 2 }]), "0+ days → 0 Sundays · 7+ days → 1 Sunday · 13+ days → 2 Sundays + 1 holiday · 21+ days → 5 Sundays + 2 holidays");
 });
