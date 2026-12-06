@@ -83,3 +83,11 @@ export function flagResults(rows: ResultLike[]): Flag[] {
   }
   return flags;
 }
+
+export type TableRowLike = { from: number; sundays: number; holidays: number };
+/** One line saying which paid-days table a month used, so it can be checked at a glance: "0+ → 0 Sundays · 7+ → 1 Sunday · 13+ → 2 Sundays + 1 holiday". */
+export function describeTable(table: TableRowLike[] | null | undefined): string {
+  if (!table || !table.length) return "the automatic table (worked out from the month's working days)";
+  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  return table.map(row => `${row.from}+ days → ${plural(row.sundays, "Sunday")}${row.holidays ? ` + ${plural(row.holidays, "holiday")}` : ""}`).join(" · ");
+}

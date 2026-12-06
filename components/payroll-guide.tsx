@@ -9,7 +9,7 @@ import { defaultGuideMonth, defaultPayDate, guideSteps, monthEnd, type Flag, typ
 type Guide = {
   company: string; paidDaysRule: string; month: string;
   attendance: { status: string; employeeCount: number; exceptionCount: number } | null;
-  period: { id: string; status: string; payDate: string; holidays: number; tableTyped: boolean; calculatedBy: string | null } | null;
+  period: { id: string; status: string; payDate: string; holidays: number; tableTyped: boolean; tableText: string; calculatedBy: string | null } | null;
   peopleInRun: number; missingPay: { code: string; name: string }[]; unmarked: { code: string; name: string; days: number }[];
   totals: { people: number; gross: number; deductions: number; net: number }; flags: Flag[];
 };
@@ -59,6 +59,7 @@ export function PayrollGuide({ businessHeadId, periods, refreshKey, flash, onCha
   const startMonth = () => run(`${monthName(month)} started.`, async () => { await call("/api/payroll/periods", { businessHeadId, periodMonth: `${month}-01`, attendanceCutoff: monthEnd(month), payDate }); });
   const calculate = () => run("Salary calculated.", async () => { await call("/api/payroll/run", { payrollPeriodId: period!.id, action: "calculate" }); });
   const approve = () => run("Salary approved.", async () => { await call("/api/payroll/approve", { payrollPeriodId: period!.id, decision: "approve", reason: "Reviewed in the Salary guide: totals and the people listed for checking" }); });
+  const sendBack = () => { if (!window.confirm("Send this month back so the salary inputs can be changed? The approval is cancelled and you will calculate again.")) return; return run("Sent back. Change the inputs, then calculate again.", async () => { await call("/api/payroll/approve", { payrollPeriodId: period!.id, decision: "return", reason: "Salary guide: sent back to change the salary inputs" }); }); };
   const lock = () => run("Salary locked. Payslips are being made.", async () => { await call("/api/payroll/run", { payrollPeriodId: period!.id, action: "lock" }); });
   const markPaid = async () => {
     const paymentReference = window.prompt("Bank or payment reference (for example the batch number or date):"); if (!paymentReference) return;
@@ -84,10 +85,11 @@ export function PayrollGuide({ businessHeadId, periods, refreshKey, flash, onCha
     </>;
     if (key === "check") return <>
       <p><b>{guide.totals.people}</b> people · gross <b>{money(guide.totals.gross)}</b> · deductions <b>{money(guide.totals.deductions)}</b> · take-home <b>{money(guide.totals.net)}</b></p>
+      {guide.paidDaysRule === "velite_table" && period && <p className="guide-table-used">Paid-days table used: <b>{period.tableText}</b></p>}
       {guide.flags.length > 0 ? <div className="guide-warn"><b>Please look at these {guide.flags.length} {guide.flags.length === 1 ? "person" : "people"} first:</b><ul>{guide.flags.slice(0, 12).map(flag => <li key={flag.code}>{flag.name} ({flag.code}) — {flag.reason}</li>)}</ul>{guide.flags.length > 12 && <small>…and {guide.flags.length - 12} more in the register below.</small>}</div> : <p className="guide-ok">Nobody stands out: everyone has days paid and no big change from last month.</p>}
       <div className="guide-actions"><button className="secondary" onClick={goToInputs}>Change salary inputs</button><button className="secondary" disabled={busy} onClick={calculate}>Calculate again</button><button className="primary" disabled={busy} onClick={approve}>{busy ? "Working…" : "Approve salary"}</button></div>
     </>;
-    if (key === "lock") return <><p>Approved. Locking freezes the figures and makes each person&apos;s payslip.</p><button className="primary" disabled={busy} onClick={lock}>{busy ? "Working…" : "Lock salary"}</button></>;
+    if (key === "lock") return <><p>Approved. Locking freezes the figures and makes each person&apos;s payslip.</p>{guide.paidDaysRule === "velite_table" && period && <p className="guide-table-used">Paid-days table used: <b>{period.tableText}</b></p>}<div className="guide-actions"><button className="secondary" disabled={busy} onClick={sendBack}>Send back to change inputs</button><button className="primary" disabled={busy} onClick={lock}>{busy ? "Working…" : "Lock salary"}</button></div></>;
     return <><p>Locked: take-home total <b>{money(guide.totals.net)}</b>. After the bank payment is made, mark it as paid.</p><button className="primary" disabled={busy} onClick={markPaid}>{busy ? "Working…" : "Mark as paid"}</button></>;
   }
 
