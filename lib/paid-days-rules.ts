@@ -123,3 +123,14 @@ export function computePaidDays(input: PaidDaysInput): PaidDays {
   const payableDays = Math.min(employedDays, calendar.calendarDays, present + sundaysGranted + holidaysGranted + paidLeave);
   return { ...base, eligible, reason, band: band ? band.index : null, sundaysGranted, holidaysGranted, paidLeave, payableDays };
 }
+
+/** A holiday typed as just the day of the month ("9" or "09") becomes a date in that salary month, or a plain-words problem. */
+export function holidayFromDay(input: string, year: number, month: number): { ok: true; date: string } | { ok: false; message: string } {
+  const text = String(input ?? "").trim();
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (!/^\d{1,2}$/.test(text)) return { ok: false, message: `Type the day of the month as a number from 1 to ${last}, for example 9.` };
+  const day = Number(text);
+  if (day < 1 || day > last) return { ok: false, message: `This month has ${last} days. Type a day from 1 to ${last}.` };
+  return { ok: true, date: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` };
+}
+

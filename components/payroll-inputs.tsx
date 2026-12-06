@@ -5,7 +5,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { bandsFor, computePaidDays, monthCalendar, normaliseTable, rowEnd, tableFromBands, type TableRow } from "@/lib/paid-days-rules";
+import { bandsFor, computePaidDays, holidayFromDay, monthCalendar, normaliseTable, rowEnd, tableFromBands, type TableRow } from "@/lib/paid-days-rules";
 
 type Row = {
   employeeId: string; code: string; name: string; position: string | null;
@@ -66,7 +66,13 @@ export function PayrollInputs({ periodId, monthLabel, refreshKey, flash, onSaved
   const editable = Boolean(loaded?.editable);
   const set = (id: string, patch: Partial<Draft>) => setDrafts(current => ({ ...current, [id]: { ...current[id], ...patch } }));
   const editRow = (index: number, patch: Partial<TableDraftRow>) => setTableDraft(current => current ? current.map((row, i) => i === index ? { ...row, ...patch } : row) : current);
-  const addHoliday = () => { if (newHoliday && !holidays.includes(newHoliday)) setHolidays(current => [...current, newHoliday].sort()); setNewHoliday(""); };
+  const addHoliday = () => {
+    if (!loaded) return;
+    const made = holidayFromDay(newHoliday, loaded.year, loaded.month);
+    if (!made.ok) return flash(made.message);
+    if (holidays.includes(made.date)) return flash(`${dayLabel(made.date)} is already added.`);
+    setHolidays(current => [...current, made.date].sort()); setNewHoliday("");
+  };
 
   async function save() {
     if (!changed.length && !holidaysChanged && !tableChanged) return;
@@ -108,7 +114,7 @@ export function PayrollInputs({ periodId, monthLabel, refreshKey, flash, onSaved
         <div className="paid-days-holidays"><span><b>National holidays this month:</b></span>
           {holidays.map(day => <em key={day}>{dayLabel(day)}{editable && <button aria-label={`Remove ${day}`} onClick={() => setHolidays(current => current.filter(item => item !== day))}>×</button>}</em>)}
           {!holidays.length && <em className="none">none added</em>}
-          {editable && <><input type="date" value={newHoliday} min={calendar.monthStart} max={calendar.monthEnd} onChange={event => setNewHoliday(event.target.value)} aria-label="Add a national holiday" /><button className="secondary" disabled={!newHoliday} onClick={addHoliday}>Add holiday</button></>}
+          {editable && <><input type="text" inputMode="numeric" maxLength={2} className="holiday-day" value={newHoliday} placeholder="Day" onChange={event => setNewHoliday(event.target.value.replace(/\D/g, ""))} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); addHoliday(); } }} aria-label="Day of the month for a national holiday" /><span>of {monthName(`${loaded.year}-${String(loaded.month).padStart(2, "0")}`)}</span><button className="secondary" onClick={addHoliday}>Add holiday</button></>}
           {editable && !holidays.length && loaded.suggestedHolidays.length > 0 && <button className="secondary" onClick={() => setHolidays(loaded.suggestedHolidays)}>Use the holiday calendar ({loaded.suggestedHolidays.map(dayLabel).join(", ")})</button>}</div>
         {!holidays.length && <div className="form-hint">No holidays added: Sundays are granted but no holidays. Add the month’s national holidays, then save.</div>}
         <div className="paid-days-table">
