@@ -498,3 +498,11 @@ main[data-area="diwali-gifts"]{page:diwali}
 .paid-days-table-grid .muted{color:#4d5a53;font-size:15px}
 .paid-days-table-add{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:10px}
 
+
+/* Salary guide: one checklist for a company's salary month */
+.salary-guide{margin-bottom:16px}.salary-guide .panel-head{align-items:center}.guide-field{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:#3b4943}.guide-field input{height:36px;border:1px solid #dce1dd;border-radius:8px;padding:0 9px;font-size:15px}
+.guide-steps{list-style:none;margin:0;padding:4px 21px 18px}.guide-steps>li{display:grid;grid-template-columns:34px 1fr;gap:14px;padding:12px 0;border-top:1px solid #eef0ee}.guide-steps>li>i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:15px;background:#edf1ee;color:#5b6862}
+.guide-steps>li.done>i{background:#2d7655;color:#fff}.guide-steps>li.current>i{background:var(--c,#6148a4);color:#fff;box-shadow:0 0 0 4px #6148a41f}.guide-steps>li.todo strong{color:#7a877f}.guide-steps strong{font-size:16px}
+.guide-body{margin-top:10px;padding:14px 16px;background:#f7f8f6;border:1px solid #e6eae6;border-radius:10px;max-width:900px}.guide-body p{margin:0 0 12px;font-size:15px;line-height:1.55;color:#33403a}.guide-body .primary{height:40px;padding:0 20px;font-size:16px}.guide-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.guide-actions .secondary{height:40px}
+.guide-warn{background:#fff6e6;border:1px solid #f0d9a8;border-radius:8px;padding:10px 12px;color:#6b4a10}.guide-warn ul{margin:6px 0 0;padding-left:20px}.guide-warn li{margin:2px 0}.guide-ok{color:#23724f}.guide-body .guide-field{margin:0 0 12px}
+@media(max-width:760px){.salary-guide .panel-head{flex-direction:column;align-items:flex-start;gap:10px}.guide-steps{padding:4px 14px 14px}}

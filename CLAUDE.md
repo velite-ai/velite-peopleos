@@ -864,3 +864,14 @@ The accountant's November 2026 table is set by hand (bands 0 / 7 / 13 / 17 / 19 
 - Rules and checks: `normaliseTable`, `rowEnd`, `tableFromBands` in `lib/paid-days-rules.ts` (unit tested in `tests/paid-days-rules.test.mjs`); screen `components/payroll-inputs.tsx`.
 - Which companies use the paid-days table is `business_heads.paid_days_rule`: checked on 6 Dec 2026, **Others 1, Velite India and Velite Sciences Pvt Ltd were all on `velite_table`** (not Others 1 only as §40 says).
 
+
+---
+
+## 48. Salary guide — Dec 2026
+
+**Salary → Salary months** (Super Administrator only, one company chosen in the left menu) opens with a **Salary guide**: one checklist for a company and month (the month box starts at the newest unpaid salary month, else last month).
+Steps turn green by themselves and the current one shows what to do and one button: **1 Attendance locked** (the button summarises, sends for checking and locks in one go; blocked, with the names, while any day from joining to the last day is unmarked) → **2 Salary month started** (pay date defaults to the 10th of next month) → **3 Fill the salary inputs and calculate** (shows holidays added / paid-days table typed or automatic, people with no pay record; *Go to Salary inputs* scrolls to the panel below) → **4 Check and approve** (totals and the people to look at first) → **5 Lock** → **6 Mark as paid** (asks for a payment reference).
+- Nothing new is decided by the guide: each button calls the existing routes (`/api/attendance/months`, `/api/payroll/periods`, `/api/payroll/run`, `/api/payroll/approve`), so the same checks and audit entries apply (audit reasons start "Salary guide:"). The older buttons on the screen still work.
+- State: `GET /api/payroll/guide?businessHeadId=&month=YYYY-MM` (needs `payroll:read` for the company; read-only). Rules in `lib/salary-guide-rules.ts` (unit tested, `tests/salary-guide-rules.test.mjs`): step from attendance + salary-month status, default month, month end, default pay date, and `flagResults` — people with 0 days paid, ₹0 take-home, or net pay 25% or more away from their previous salary month.
+- Screen: `components/payroll-guide.tsx`; shown from `components/payroll-workspace.tsx` (it reads `/api/auth/me` for the Super Administrator role; other roles see the old screen only). When a company is not chosen ("All Velite") it shows a one-line hint.
+- Not built yet (part 2): uploading the outsourced agency's salary sheet for Healthcare and Pharmaceuticals and showing, person by person, where the app's calculation differs from the sheet. The sheet stays the final authority; the app only flags differences.
