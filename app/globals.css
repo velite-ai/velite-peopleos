@@ -511,3 +511,5 @@ main[data-area="diwali-gifts"]{page:diwali}
 /* Salary register: the month at a glance and the wider table with the breakup of days */
 .register-glance{display:flex;flex-wrap:wrap;gap:12px 36px;padding:14px 20px;background:#f8fbf9;border-top:1px solid #e2e8e4;border-bottom:1px solid #e2e8e4}.register-glance>div{min-width:150px}.register-glance span{display:block;font-size:12px;color:#4d5a53;font-weight:700}.register-glance b{display:block;font-size:15px;margin-top:3px;color:#23302a;font-weight:700}.register-glance>div:last-child{flex-basis:100%}
 .payroll-results .data-table{min-width:1400px}.payroll-results .tr{grid-template-columns:1.9fr .7fr .7fr .7fr .8fr 1.1fr .9fr .85fr .75fr .6fr .6fr .85fr .95fr}
+/* Register for companies on the paid-days table: 11 columns on screen, the remark in small grey type */
+.payroll-results .register-simple{min-width:1300px}.payroll-results .register-simple .tr{grid-template-columns:1.9fr .7fr .85fr .65fr .8fr 1fr 1fr 1fr 1fr 1.05fr 2.6fr}.register-remark{font-size:13px;color:#4d5a53;line-height:1.35}

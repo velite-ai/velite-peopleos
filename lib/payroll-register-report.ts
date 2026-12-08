@@ -9,18 +9,19 @@ import type { PdfBlock } from "./table-pdf";
 type Line = { code?: string; amount?: number | string };
 export type RegisterRow = {
   employee_code?: string | null; employee_name?: string | null; position?: string | null;
+  date_joined?: string | null; last_working_date?: string | null; input_note?: string | null;
   calendar_days?: number | string | null; payable_days?: number | string | null;
   gross_earnings?: number | string | null; deductions?: number | string | null; net_pay?: number | string | null;
   calculation_trace?: {
     context?: Record<string, unknown>; lines?: Line[];
     provenance?: {
       paidDays?: { presentDays?: number; sundaysGranted?: number; holidaysGranted?: number; paidLeave?: number } | null;
-      salaryInputs?: { extraUnpaidApplied?: number; paidLeaveApplied?: number } | null;
+      salaryInputs?: { extraUnpaidApplied?: number; paidLeaveApplied?: number; noSalary?: boolean } | null;
       attendanceEmployeeSummary?: { present_days?: number | string; half_days?: number | string } | null;
     };
   } | null;
 };
-export type RegisterInfo = { company: string; month: string; status: string; payDate?: string | null; holidays?: string[]; tableText?: string | null };
+export type RegisterInfo = { company: string; month: string; status: string; payDate?: string | null; holidays?: string[]; tableText?: string | null; table?: { from: number; sundays: number; holidays: number }[] | null };
 
 const num = (value: unknown) => Number(value || 0);
 const rs = (value: number) => `Rs ${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Math.round(value))}`;
@@ -42,23 +43,25 @@ export function dayBreakup(row: RegisterRow): DayBreakup {
   return { kind: "marked", inMonth, present, sundays: 0, holidays: 0, offPaid: Math.max(0, paid - present - paidLeave), paidLeave, extraUnpaid, paid, notPaid: Math.max(0, inMonth - paid) };
 }
 
-export type PayBreakup = { monthly: number; earned: number; overtimeHours: number; overtimePay: number; gross: number; advance: number; pf: number; esi: number; lwf: number; otherDeductions: number; deductions: number; net: number };
+export type PayBreakup = { advanceTotal: number; monthly: number; earned: number; overtimeHours: number; overtimePay: number; gross: number; advance: number; pf: number; esi: number; lwf: number; otherDeductions: number; deductions: number; net: number };
 export function payBreakup(row: RegisterRow): PayBreakup {
   const context = row.calculation_trace?.context || {};
+  const advance = row.calculation_trace?.lines?.some(line => line.code === "ADVANCE_RECOVERY") ? lineAmount(row, "ADVANCE_RECOVERY") : num(context.ADVANCE_ADJUSTED);
   return {
+    advanceTotal: Math.max(num(context.ADVANCE_BALANCE), advance),
     monthly: num(context.MONTHLY_BASIC) + num(context.MONTHLY_ALLOWANCES),
     // Earned salary is what is left of the gross after overtime, so it does not depend on what a company's rules are called.
     earned: Math.max(0, num(row.gross_earnings) - lineAmount(row, "OVERTIME_PAY")),
     overtimeHours: num(context.OVERTIME_HOURS), overtimePay: lineAmount(row, "OVERTIME_PAY"),
     gross: num(row.gross_earnings),
-    advance: row.calculation_trace?.lines?.some(line => line.code === "ADVANCE_RECOVERY") ? lineAmount(row, "ADVANCE_RECOVERY") : num(context.ADVANCE_ADJUSTED),
+    advance,
     pf: num(context.PF_EMPLOYEE), esi: num(context.ESI_EMPLOYEE), lwf: num(context.LWF_EMPLOYEE),
     otherDeductions: lineAmount(row, "OTHER_DEDUCTIONS"), deductions: num(row.deductions), net: num(row.net_pay),
   };
 }
 
 export function registerTotals(rows: RegisterRow[]): PayBreakup & { people: number } {
-  const total = { people: 0, monthly: 0, earned: 0, overtimeHours: 0, overtimePay: 0, gross: 0, advance: 0, pf: 0, esi: 0, lwf: 0, otherDeductions: 0, deductions: 0, net: 0 };
+  const total = { people: 0, advanceTotal: 0, monthly: 0, earned: 0, overtimeHours: 0, overtimePay: 0, gross: 0, advance: 0, pf: 0, esi: 0, lwf: 0, otherDeductions: 0, deductions: 0, net: 0 };
   for (const row of rows) { const p = payBreakup(row); total.people++; for (const key of Object.keys(p) as (keyof PayBreakup)[]) total[key] += p[key]; }
   return total;
 }
@@ -101,6 +104,7 @@ export function monthFacts(info: RegisterInfo): { rows: string[][]; days: number
  * Columns for things nobody has (days cut, overtime, advance, PF, ESI, welfare fund, other deductions) are left out so the rest can be bigger.
  */
 export function registerBlocks(info: RegisterInfo, rows: RegisterRow[]): PdfBlock[] {
+  if (rows.some(row => dayBreakup(row).kind === "table")) return simpleRegisterBlocks(info, rows);
   const list = sorted(rows);
   const total = registerTotals(list);
   const facts = monthFacts(info);
@@ -149,20 +153,76 @@ export function registerBlocks(info: RegisterInfo, rows: RegisterRow[]): PdfBloc
   ];
 }
 
+// ---- The register for companies on the paid-days table (Others 1, Velite India, Velite Sciences): twelve columns + a signature column, a boxed "month at a glance" on top ----
+const inr = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(Math.round(value));
+const dash = (value: number, show: (value: number) => string) => (value ? show(value) : "-");
+const shortDate = (iso: string) => { const [, month, day] = iso.slice(0, 10).split("-").map(Number); return `${day} ${MONTHS[month - 1]}`; };
+
+/** What to print in the Remarks column: how the paid days are made up, then anything unusual (joined, left, no salary, a note typed in Salary inputs). */
+export function remarkFor(row: RegisterRow, month: string): string {
+  const b = dayBreakup(row);
+  const parts = [d(b.present)];
+  if (b.sundays) parts.push(`+ ${d(b.sundays)} Sun`);
+  if (b.holidays) parts.push(`+ ${d(b.holidays)} Hol`);
+  if (b.paidLeave) parts.push(`+ ${d(b.paidLeave)} paid leave`);
+  if (b.extraUnpaid) parts.push(`- ${d(b.extraUnpaid)} cut`);
+  const out = [parts.length === 1 ? `${parts[0]} present` : `${parts.join(" ")} = ${d(b.paid)}`];
+  const prefix = String(month).slice(0, 7);
+  if (row.date_joined && String(row.date_joined).startsWith(prefix)) out.push(`Joined ${shortDate(String(row.date_joined))}`);
+  if (row.last_working_date && String(row.last_working_date).startsWith(prefix)) out.push(`Left ${shortDate(String(row.last_working_date))}`);
+  if (row.calculation_trace?.provenance?.salaryInputs?.noSalary) out.push("No salary");
+  if (row.input_note && row.input_note.trim()) out.push(row.input_note.trim());
+  return out.join(" · ");
+}
+
+/** "7 to 12.5" for each row of the paid-days table; the last row is "21 and above". */
+export function bandLabels(table: { from: number }[]): string[] {
+  return table.map((row, index) => index === table.length - 1 ? `${d(row.from)} and above` : `${d(row.from)} to ${d(table[index + 1].from - 0.5)}`);
+}
+
+export function simpleRegisterBlocks(info: RegisterInfo, rows: RegisterRow[]): PdfBlock[] {
+  const list = sorted(rows);
+  const total = registerTotals(list);
+  const facts = monthFacts(info);
+  const cell = (label: string) => facts.rows.find(row => row[0].startsWith(label))?.[1] || "";
+  const blocks: PdfBlock[] = [
+    { kind: "title", text: `Salary register - ${info.company} - ${monthTitle(info.month)}`, sub: `${list.length} people · Status: ${info.status.replaceAll("_", " ")}${info.payDate ? ` · Pay date ${String(info.payDate).slice(0, 10)}` : ""} · All amounts in Rs · Confidential` },
+    { kind: "heading", text: "Month at a glance" },
+    { kind: "table", size: 9.5, columns: [{ header: "Days in month", weight: 1.2 }, { header: "Sundays", weight: 3 }, { header: "National holidays", weight: 3 }, { header: "Working days", weight: 1.2 }], rows: [[String(facts.days), cell("Sundays"), cell("National holidays"), String(facts.workingDays)]], grid: true },
+  ];
+  if (info.table && info.table.length) {
+    const labels = bandLabels(info.table);
+    blocks.push({ kind: "table", size: 9.5, grid: true, columns: [{ header: "Days present", weight: 1.6 }, ...labels.map(label => ({ header: label, weight: 1, align: "right" as const }))], rows: [["Sundays paid", ...info.table.map(row => String(row.sundays))], ["Holidays paid", ...info.table.map(row => String(row.holidays))]] });
+  } else blocks.push({ kind: "text", text: `Sundays and holidays are granted by days present: ${(info.tableText || "").replaceAll("→", "=")}.` });
+  blocks.push(
+    { kind: "text", text: `Total days paid = days present + Sundays paid + holidays paid + paid leave - days cut. Pay = monthly salary / ${facts.days} x total days paid + overtime. People paid ${total.people} · Gross ${inr(total.gross)} · Advance deducted ${inr(total.advance)} · Net payable ${inr(total.net)}.` },
+    { kind: "gap" },
+  );
+  const days = list.map(dayBreakup); const pays = list.map(payBreakup);
+  blocks.push({
+    kind: "table", size: 9.5, zebra: true, grid: true, minRowHeight: 25, boldColumns: [3, 10],
+    // Column widths are in points (they only matter relative to each other) and are wide enough that no header word is cut in two.
+    columns: [{ header: "#", weight: 20 }, { header: "Employee", weight: 126 }, { header: "Days present", weight: 48, align: "right" }, { header: "Total days paid", weight: 44, align: "right" }, { header: "OT hours", weight: 40, align: "right" }, { header: "OT pay", weight: 44, align: "right" }, { header: "Monthly salary", weight: 52, align: "right" }, { header: "Gross pay", weight: 52, align: "right" }, { header: "Total advance", weight: 52, align: "right" }, { header: "Advance deducted", weight: 58, align: "right" }, { header: "Net payable", weight: 56, align: "right" }, { header: "Remarks", weight: 110 }, { header: "Signature", weight: 80 }],
+    rows: list.map((row, index) => [String(index + 1), `${row.employee_name || ""} (${row.employee_code || "-"})`, d(days[index].present), d(days[index].paid), dash(pays[index].overtimeHours, d), dash(pays[index].overtimePay, inr), inr(pays[index].monthly), inr(pays[index].gross), dash(pays[index].advanceTotal, inr), dash(pays[index].advance, inr), inr(pays[index].net), remarkFor(row, info.month), ""]),
+    foot: ["", `Total (${total.people} people)`, "", "", dash(total.overtimeHours, d), dash(total.overtimePay, inr), inr(total.monthly), inr(total.gross), dash(total.advanceTotal, inr), dash(total.advance, inr), inr(total.net), "", ""],
+  });
+  return blocks;
+}
+
 // One CSV cell; values that start like a formula are made safe for Excel.
 function cell(value: string | number): string {
   let text = String(value);
   if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
-export const CSV_HEADER = ["Staff code", "Name", "Position", "Days in month", "Days present", "Sundays granted", "Holidays granted", "Weekly off / holiday paid as marked", "Paid leave", "Days cut", "Total days paid", "Days not paid", "Monthly salary", "Earned salary", "Overtime hours", "Overtime pay", "Gross", "Advance deducted", "PF", "ESI", "Welfare fund", "Other deductions", "Total deductions", "Net payable"];
-export function registerCsv(rows: RegisterRow[]): string {
+export const CSV_HEADER = ["Staff code", "Name", "Position", "Days in month", "Days present", "Sundays granted", "Holidays granted", "Weekly off / holiday paid as marked", "Paid leave", "Days cut", "Total days paid", "Days not paid", "Monthly salary", "Earned salary", "Overtime hours", "Overtime pay", "Gross", "Total advance", "Advance deducted", "PF", "ESI", "Welfare fund", "Other deductions", "Total deductions", "Net payable", "Remarks"];
+export function registerCsv(rows: RegisterRow[], info: { month: string } = { month: "" }): string {
   const lines = [CSV_HEADER.map(cell).join(",")];
   for (const row of sorted(rows)) {
     const b = dayBreakup(row); const p = payBreakup(row);
-    lines.push([row.employee_code || "", row.employee_name || "", row.position || "", b.inMonth, b.present, b.kind === "table" ? b.sundays : "", b.kind === "table" ? b.holidays : "", b.kind === "marked" ? b.offPaid : "", b.paidLeave, b.extraUnpaid, b.paid, b.notPaid, p.monthly, p.earned, p.overtimeHours, p.overtimePay, p.gross, p.advance, p.pf, p.esi, p.lwf, p.otherDeductions, p.deductions, p.net].map(cell).join(","));
+    lines.push([row.employee_code || "", row.employee_name || "", row.position || "", b.inMonth, b.present, b.kind === "table" ? b.sundays : "", b.kind === "table" ? b.holidays : "", b.kind === "marked" ? b.offPaid : "", b.paidLeave, b.extraUnpaid, b.paid, b.notPaid, p.monthly, p.earned, p.overtimeHours, p.overtimePay, p.gross, p.advanceTotal, p.advance, p.pf, p.esi, p.lwf, p.otherDeductions, p.deductions, p.net, b.kind === "table" ? remarkFor(row, info.month) : ""].map(cell).join(","));
   }
   const t = registerTotals(rows);
-  lines.push(["", `Total (${t.people} people)`, "", "", "", "", "", "", "", "", "", "", t.monthly, t.earned, t.overtimeHours, t.overtimePay, t.gross, t.advance, t.pf, t.esi, t.lwf, t.otherDeductions, t.deductions, t.net].map(cell).join(","));
+  lines.push(["", `Total (${t.people} people)`, "", "", "", "", "", "", "", "", "", "", t.monthly, t.earned, t.overtimeHours, t.overtimePay, t.gross, t.advanceTotal, t.advance, t.pf, t.esi, t.lwf, t.otherDeductions, t.deductions, t.net, ""].map(cell).join(","));
   return "﻿" + lines.join("\r\n");
 }
