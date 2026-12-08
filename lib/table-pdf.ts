@@ -33,7 +33,7 @@ export type PdfBlock =
   | { kind: "title"; text: string; sub?: string }
   | { kind: "heading"; text: string }
   | { kind: "text"; text: string }
-  | { kind: "table"; columns: PdfColumn[]; rows: string[][]; foot?: string[]; size?: number; zebra?: boolean; boldColumns?: number[] }
+  | { kind: "table"; columns: PdfColumn[]; rows: string[][]; foot?: string[]; size?: number; zebra?: boolean; boldColumns?: number[]; minRowHeight?: number; grid?: boolean }
   | { kind: "gap" };
 
 // Splits text into lines that fit the width (long words are cut).
@@ -78,7 +78,7 @@ export function buildTablePdf(blocks: PdfBlock[], title: string): Uint8Array {
       const fs = block.size ?? SIZE; const lead = block.size ? fs * 1.35 : LEAD; const pad = block.size ? fs * 0.38 : PAD;
       const drawRow = (cells: string[], font: FontName, shade?: number, repeatHeader = false, bold = false) => {
         const wrapped = cells.map((cell, index) => wrapText(cell, widths[index] - 2 * pad, font, fs));
-        const height = Math.max(...wrapped.map(parts => parts.length)) * lead + 2 * pad - 2;
+        const height = Math.max(Math.max(...wrapped.map(parts => parts.length)) * lead + 2 * pad - 2, block.minRowHeight ?? 0);
         if (y + height > PAGE_H - MARGIN - 14) { newPage(); if (repeatHeader) { rule(MARGIN, MARGIN + CONTENT_W, y, 0.8, 0.3); header(); } }
         if (shade !== undefined) fill(MARGIN, y, CONTENT_W, height, shade);
         wrapped.forEach((parts, index) => parts.forEach((part, at) => {
@@ -87,6 +87,7 @@ export function buildTablePdf(blocks: PdfBlock[], title: string): Uint8Array {
           const x = block.columns[index].align === "right" ? xs[index] + widths[index] - pad - w : xs[index] + pad;
           text(x, y + pad + fs + at * lead - 1, part, cellFont, fs);
         }));
+        if (block.grid) for (const x of [...xs, MARGIN + CONTENT_W]) ops().push(`0.75 G 0.4 w ${x.toFixed(2)} ${(PAGE_H - y).toFixed(2)} m ${x.toFixed(2)} ${(PAGE_H - y - height).toFixed(2)} l S 0 G`);
         y += height; rule(MARGIN, MARGIN + CONTENT_W, y);
       };
       const header = () => { drawRow(block.columns.map(column => column.header), "F2", 0.9); };
