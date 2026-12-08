@@ -885,3 +885,14 @@ Steps turn green by themselves and the current one shows what to do and one butt
 - Rules and wording: `lib/payroll-register-report.ts` (unit tested, `tests/payroll-register-report.test.mjs`); PDF writer is `lib/table-pdf.ts` (shared with the Diwali reports; amounts print as "Rs 1,20,000"). Screen: `registerOutput` in `components/payroll-workspace.tsx`. No API or data change.
 - Not built: signature column, per-person payslip PDFs (payslips are made by the worker when a month is locked), page header with the paid-days table used.
 
+---
+
+## 50. Salary register with the breakup of days and pay — Dec 2026
+
+The register's single **Days paid** column was not self-explanatory, so the register (screen, **Print**, **Download PDF**, **Download for Excel**) now shows the parts. Same data, nothing recalculated: it reads what each salary run saved (`calculation_trace.provenance.paidDays`, `salaryInputs`, `context`, `lines`).
+- **Month at a glance** (top of the screen register and page 1 of the PDF): days in the month, Sundays (dates), national holidays (dates), working days, and how Sundays / holidays are granted (the month's paid-days table in words, or "paid as marked in attendance" for companies not on the table), people paid and take-home total.
+- **Days:** days in month, days present, Sundays granted, holidays granted, paid leave, days cut (Extra unpaid days), **total days paid** (= present + Sundays + holidays + paid leave − days cut) and days not paid (absent, or before joining / after leaving). Companies paid as marked show one "weekly off / holiday" column instead of Sundays and holidays.
+- **Pay (PDF / Excel; the screen shows the main columns):** monthly salary, earned salary (= gross − overtime pay, so it does not depend on rule names), overtime hours and pay, gross, advance deducted, PF, ESI, welfare fund, other deductions, total deductions, net payable, with totals.
+- Rules in `lib/payroll-register-report.ts` (`dayBreakup`, `payBreakup`, `monthFacts`, `registerBlocks`, `registerCsv`; unit tested in `tests/payroll-register-report.test.mjs`); the period's `national_holidays` and `paid_days_table` come from `/api/payroll/periods`. The PDF font has no arrow, so "→" is written "=".
+- Not built: a signature column; comparing against the outsourced agency's sheet (Healthcare / Pharmaceuticals, §48 part 2).
+
