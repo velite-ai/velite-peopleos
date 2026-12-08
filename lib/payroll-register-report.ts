@@ -96,30 +96,55 @@ export function monthFacts(info: RegisterInfo): { rows: string[][]; days: number
   return { rows, days: calendar.calendarDays, sundays: calendar.sundays.length, holidays: holidayDates.length, workingDays: calendar.workingDays };
 }
 
+/**
+ * The printed / PDF register: ONE list, one row per person, big clear figures. The month at a glance sits above it in a few lines.
+ * Columns for things nobody has (days cut, overtime, advance, PF, ESI, welfare fund, other deductions) are left out so the rest can be bigger.
+ */
 export function registerBlocks(info: RegisterInfo, rows: RegisterRow[]): PdfBlock[] {
   const list = sorted(rows);
   const total = registerTotals(list);
-  const marked = list.some(row => dayBreakup(row).kind === "marked");
   const facts = monthFacts(info);
-  const name = (row: RegisterRow) => `${row.employee_name || ""} (${row.employee_code || "-"})`;
-  const dayColumns = [{ header: "#", weight: 0.5 }, { header: "Employee", weight: 4 }, { header: "Days in month", weight: 1.2, align: "right" as const }, { header: "Days present", weight: 1.2, align: "right" as const }, ...(marked ? [{ header: "Weekly off / holiday", weight: 1.5, align: "right" as const }] : [{ header: "Sundays granted", weight: 1.3, align: "right" as const }, { header: "Holidays granted", weight: 1.3, align: "right" as const }]), { header: "Paid leave", weight: 1.1, align: "right" as const }, { header: "Days cut", weight: 1, align: "right" as const }, { header: "Total days paid", weight: 1.3, align: "right" as const }, { header: "Days not paid", weight: 1.2, align: "right" as const }];
+  const days = list.map(dayBreakup);
+  const pays = list.map(payBreakup);
+  const marked = days.some(day => day.kind === "marked");
+  const any = (pick: (day: DayBreakup, pay: PayBreakup) => number) => list.some((_, index) => pick(days[index], pays[index]) > 0);
+  const showCut = any(day => day.extraUnpaid); const showOt = any((_, pay) => pay.overtimePay || pay.overtimeHours); const showAdvance = any((_, pay) => pay.advance);
+  const showPf = any((_, pay) => pay.pf); const showEsi = any((_, pay) => pay.esi); const showLwf = any((_, pay) => pay.lwf); const showOther = any((_, pay) => pay.otherDeductions);
+
+  type Col = { header: string; weight: number; align?: "left" | "right"; cell: (day: DayBreakup, pay: PayBreakup, index: number, row: RegisterRow) => string; foot?: string; bold?: boolean };
+  const money = (pick: (pay: PayBreakup) => number): Pick<Col, "cell"> => ({ cell: (_d, pay) => rs(pick(pay)) });
+  const cols: Col[] = [
+    { header: "#", weight: 0.45, cell: (_d, _p, index) => String(index + 1) },
+    { header: "Employee", weight: 4.1, cell: (_d, _p, _i, row) => `${row.employee_name || ""} (${row.employee_code || "-"})`, foot: `Total (${total.people} people)` },
+    { header: "Days present", weight: 1, align: "right", cell: day => d(day.present) },
+    ...(marked ? [{ header: "Weekly off / holiday", weight: 1.3, align: "right" as const, cell: (day: DayBreakup) => d(day.kind === "marked" ? day.offPaid : day.sundays + day.holidays) }]
+      : [{ header: "Sundays", weight: 1, align: "right" as const, cell: (day: DayBreakup) => d(day.sundays) }, { header: "Holidays", weight: 1, align: "right" as const, cell: (day: DayBreakup) => d(day.holidays) }]),
+    { header: "Paid leave", weight: 0.95, align: "right", cell: day => d(day.paidLeave) },
+    ...(showCut ? [{ header: "Days cut", weight: 0.9, align: "right" as const, cell: (day: DayBreakup) => d(day.extraUnpaid) }] : []),
+    { header: `Total days paid (of ${d(days[0]?.inMonth ?? facts.days)})`, weight: 1.35, align: "right", bold: true, cell: day => d(day.paid) },
+    { header: "Monthly salary", weight: 1.45, align: "right", foot: rs(total.monthly), ...money(pay => pay.monthly) },
+    ...(showOt ? [{ header: "Overtime", weight: 1.3, align: "right" as const, foot: rs(total.overtimePay), cell: (_d: DayBreakup, pay: PayBreakup) => rs(pay.overtimePay) }] : []),
+    { header: "Gross pay", weight: 1.45, align: "right", foot: rs(total.gross), ...money(pay => pay.gross) },
+    ...(showAdvance ? [{ header: "Advance deducted", weight: 1.4, align: "right" as const, foot: rs(total.advance), cell: (_d: DayBreakup, pay: PayBreakup) => rs(pay.advance) }] : []),
+    ...(showPf ? [{ header: "PF", weight: 1.1, align: "right" as const, foot: rs(total.pf), cell: (_d: DayBreakup, pay: PayBreakup) => rs(pay.pf) }] : []),
+    ...(showEsi ? [{ header: "ESI", weight: 1.1, align: "right" as const, foot: rs(total.esi), cell: (_d: DayBreakup, pay: PayBreakup) => rs(pay.esi) }] : []),
+    ...(showLwf ? [{ header: "Welfare fund", weight: 1.1, align: "right" as const, foot: rs(total.lwf), cell: (_d: DayBreakup, pay: PayBreakup) => rs(pay.lwf) }] : []),
+    ...(showOther ? [{ header: "Other deductions", weight: 1.3, align: "right" as const, foot: rs(total.otherDeductions), cell: (_d: DayBreakup, pay: PayBreakup) => rs(pay.otherDeductions) }] : []),
+    { header: "Net payable", weight: 1.55, align: "right", bold: true, foot: rs(total.net), ...money(pay => pay.net) },
+  ];
+  const text = (label: string) => facts.rows.find(row => row[0].startsWith(label))?.[1] || "";
+  const grant = text("How Sundays and holidays are paid").replaceAll("→", "=");
   return [
     { kind: "title", text: `Salary register - ${info.company} - ${monthTitle(info.month)}`, sub: `${list.length} people · Status: ${info.status.replaceAll("_", " ")}${info.payDate ? ` · Pay date ${String(info.payDate).slice(0, 10)}` : ""} · Confidential` },
-    { kind: "heading", text: "The month at a glance" },
-    { kind: "table", columns: [{ header: "Item", weight: 3 }, { header: "Details", weight: 9 }], rows: [...facts.rows.map(([label, value]) => [label, value.replaceAll("→", "=")]), ["People paid", `${total.people} · take-home total ${rs(total.net)}`]] },
-    { kind: "heading", text: "1. Days: how each person's paid days are made up" },
-    { kind: "text", text: `Total days paid = days present + ${marked ? "weekly offs / holidays paid as marked" : "Sundays granted + holidays granted"} + paid leave - days cut. Days not paid = days in month - total days paid (absent days, and days before joining or after leaving).` },
+    { kind: "text", text: `The month: ${facts.days} days · ${text("Sundays").replace(/^(\d+)/, "$1 Sundays")} · ${/^\d/.test(text("National holidays")) ? text("National holidays").replace(/^(\d+)/, "$1 national holidays") : "no national holidays added"} · ${facts.workingDays} working days.` },
+    { kind: "text", text: `Sundays and holidays are granted by days present: ${grant}.` },
+    { kind: "text", text: `Total days paid = days present + ${marked ? "weekly offs / holidays paid as marked" : "Sundays + holidays"} + paid leave${showCut ? " - days cut" : ""}. Pay = monthly salary / ${facts.days} x total days paid${showOt ? " + overtime" : ""}.` },
+    { kind: "gap" },
     {
-      kind: "table", columns: dayColumns,
-      rows: list.map((row, index) => { const b = dayBreakup(row); return ["" + (index + 1), name(row), d(b.inMonth), d(b.present), ...(marked ? [d(b.kind === "marked" ? b.offPaid : b.sundays + b.holidays)] : [d(b.sundays), d(b.holidays)]), d(b.paidLeave), d(b.extraUnpaid), d(b.paid), d(b.notPaid)]; }),
-    },
-    { kind: "heading", text: "2. Pay: from salary rate to net payable" },
-    { kind: "text", text: "Earned salary = monthly salary / days in month x total days paid. OT = overtime. Gross = earned salary + overtime pay. Net payable = gross - deductions." },
-    {
-      kind: "table",
-      columns: [{ header: "#", weight: 0.5 }, { header: "Employee", weight: 3.1 }, { header: "Monthly salary", weight: 1.3, align: "right" }, { header: "Earned salary", weight: 1.3, align: "right" }, { header: "OT hours", weight: 1, align: "right" }, { header: "OT pay", weight: 1.1, align: "right" }, { header: "Gross", weight: 1.3, align: "right" }, { header: "Advance deducted", weight: 1.3, align: "right" }, { header: "PF", weight: 1, align: "right" }, { header: "ESI", weight: 0.9, align: "right" }, { header: "Welfare fund", weight: 1.1, align: "right" }, { header: "Other deducts", weight: 1.3, align: "right" }, { header: "Total deducts", weight: 1.3, align: "right" }, { header: "Net payable", weight: 1.4, align: "right" }],
-      rows: list.map((row, index) => { const p = payBreakup(row); return ["" + (index + 1), name(row), rs(p.monthly), rs(p.earned), d(p.overtimeHours), rs(p.overtimePay), rs(p.gross), rs(p.advance), rs(p.pf), rs(p.esi), rs(p.lwf), rs(p.otherDeductions), rs(p.deductions), rs(p.net)]; }),
-      foot: ["", `Total (${total.people} people)`, rs(total.monthly), rs(total.earned), d(total.overtimeHours), rs(total.overtimePay), rs(total.gross), rs(total.advance), rs(total.pf), rs(total.esi), rs(total.lwf), rs(total.otherDeductions), rs(total.deductions), rs(total.net)],
+      kind: "table", size: cols.length > 12 ? 9 : 10.5, zebra: true, boldColumns: cols.map((col, index) => (col.bold ? index : -1)).filter(index => index >= 0),
+      columns: cols.map(col => ({ header: col.header, weight: col.weight, align: col.align })),
+      rows: list.map((row, index) => cols.map(col => col.cell(days[index], pays[index], index, row))),
+      foot: cols.map(col => col.foot || ""),
     },
   ];
 }
