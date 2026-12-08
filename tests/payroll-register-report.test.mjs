@@ -45,23 +45,34 @@ test("month title and file name", () => {
   assert.equal(monthTitle("2026-11-01"), "November 2026");
   assert.equal(registerFileName(info, "pdf"), "salary-register-others-1-2026-11.pdf");
 });
-test("PDF: glance, then a days table and a pay table, sorted by name, same column count in every row", () => {
+test("PDF is ONE list: a few lines about the month, then a single table with days and pay together", () => {
   const blocks = registerBlocks(info, [tableRow, { ...markedRow, calculation_trace: tableRow.calculation_trace }]);
   assert.match(blocks[0].text, /Others 1 - November 2026/);
   const tables = blocks.filter(block => block.kind === "table");
-  assert.equal(tables.length, 3);
-  const [glance, days, pay] = tables;
-  assert.equal(glance.rows.at(-1)[0], "People paid");
-  assert.equal(days.rows[0][1], "Amit Kumar (001)"); assert.equal(days.rows[1][1], "BHAI SINGH (002)");
-  assert.deepEqual(days.columns.map(column => column.header).slice(2), ["Days in month", "Days present", "Sundays granted", "Holidays granted", "Paid leave", "Days cut", "Total days paid", "Days not paid"]);
-  for (const table of [days, pay]) for (const row of table.rows) assert.equal(row.length, table.columns.length);
-  assert.equal(pay.foot.length, pay.columns.length); assert.equal(pay.foot[13], "Rs 16,400");
+  assert.equal(tables.length, 1);
+  const table = tables[0];
+  const text = blocks.filter(block => block.kind === "text").map(block => block.text).join(" | ");
+  assert.match(text, /30 days · 5 Sundays \(1, 8, 15, 22, 29 November\) · 2 national holidays \(Mon 9 Nov, Tue 24 Nov\) · 23 working days/);
+  assert.match(text, /0\+ days = 0 Sundays/);
+  assert.equal(table.rows[0][1], "Amit Kumar (001)"); assert.equal(table.rows[1][1], "BHAI SINGH (002)");
+  const headers = table.columns.map(column => column.header);
+  assert.deepEqual(headers.slice(0, 7), ["#", "Employee", "Days present", "Sundays", "Holidays", "Paid leave", "Days cut"]);
+  assert.ok(headers.includes("Overtime") && headers.includes("Advance deducted") && headers.includes("Net payable"));
+  assert.ok(!headers.includes("PF") && !headers.includes("ESI") && !headers.includes("Welfare fund"), "columns nobody has are left out");
+  for (const row of table.rows) assert.equal(row.length, table.columns.length);
+  assert.equal(table.foot.length, table.columns.length);
+  assert.equal(table.foot.at(-1), "Rs 16,400");
+  assert.ok(table.size >= 9 && table.zebra);
+  assert.deepEqual(table.boldColumns.map(index => headers[index].replace(/ \(of \d+\)/, "")), ["Total days paid", "Net payable"]);
 });
-test("PDF for a company paid as marked has one weekly off / holiday column instead of Sundays and holidays", () => {
-  const days = registerBlocks({ ...info, tableText: null }, [markedRow]).filter(block => block.kind === "table")[1];
-  assert.ok(days.columns.some(column => column.header === "Weekly off / holiday"));
-  assert.ok(!days.columns.some(column => column.header === "Sundays granted"));
-  assert.equal(days.rows[0][4], "4");
+test("PDF keeps PF, ESI and welfare fund columns when a company has them, and the optional ones off when it does not", () => {
+  const withPf = { ...tableRow, calculation_trace: { ...tableRow.calculation_trace, context: { ...tableRow.calculation_trace.context, PF_EMPLOYEE: 600, ESI_EMPLOYEE: 70, LWF_EMPLOYEE: 5 } } };
+  const full = registerBlocks(info, [withPf]).find(block => block.kind === "table");
+  assert.ok(["PF", "ESI", "Welfare fund"].every(name => full.columns.some(column => column.header === name)));
+  const plain = registerBlocks(info, [{ ...markedRow, calculation_trace: { context: {}, provenance: { paidDays: null, attendanceEmployeeSummary: { present_days: 24 } } } }]).find(block => block.kind === "table");
+  assert.deepEqual(plain.columns.map(column => column.header).slice(2, 5), ["Days present", "Weekly off / holiday", "Paid leave"]);
+  assert.ok(!plain.columns.some(column => ["Days cut", "Overtime", "Advance deducted"].includes(column.header)));
+  assert.equal(plain.rows[0][3], "4");
 });
 test("CSV has every breakup column, a total row and defuses formulas", () => {
   const lines = registerCsv([tableRow, markedRow]).replace("﻿", "").split("\r\n");
