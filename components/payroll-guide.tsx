@@ -9,7 +9,7 @@ import { defaultGuideMonth, defaultPayDate, guideSteps, monthEnd, type Flag, typ
 type Guide = {
   company: string; paidDaysRule: string; month: string;
   attendance: { status: string; employeeCount: number; exceptionCount: number } | null;
-  period: { id: string; status: string; payDate: string; holidays: number; tableTyped: boolean; tableText: string; calculatedBy: string | null } | null;
+  period: { id: string; status: string; payDate: string; holidays: number; tableTyped: boolean; tableText: string; calculatedBy: string | null; inputsChanged: boolean } | null;
   peopleInRun: number; missingPay: { code: string; name: string }[]; unmarked: { code: string; name: string; days: number }[];
   totals: { people: number; gross: number; deductions: number; net: number }; flags: Flag[];
 };
@@ -87,7 +87,8 @@ export function PayrollGuide({ businessHeadId, periods, refreshKey, flash, onCha
       <p><b>{guide.totals.people}</b> people · gross <b>{money(guide.totals.gross)}</b> · deductions <b>{money(guide.totals.deductions)}</b> · take-home <b>{money(guide.totals.net)}</b></p>
       {guide.paidDaysRule === "velite_table" && period && <p className="guide-table-used">Paid-days table used: <b>{period.tableText}</b></p>}
       {guide.flags.length > 0 ? <div className="guide-warn"><b>Please look at these {guide.flags.length} {guide.flags.length === 1 ? "person" : "people"} first:</b><ul>{guide.flags.slice(0, 12).map(flag => <li key={flag.code}>{flag.name} ({flag.code}) — {flag.reason}</li>)}</ul>{guide.flags.length > 12 && <small>…and {guide.flags.length - 12} more in the register below.</small>}</div> : <p className="guide-ok">Nobody stands out: everyone has days paid and no big change from last month.</p>}
-      <div className="guide-actions"><button className="secondary" onClick={goToInputs}>Change salary inputs</button><button className="secondary" disabled={busy} onClick={calculate}>Calculate again</button><button className="primary" disabled={busy} onClick={approve}>{busy ? "Working…" : "Approve salary"}</button></div>
+      {period?.inputsChanged && <p className="guide-warn"><b>The salary inputs, holidays or paid-days table were changed after the last calculation.</b> The register below does not show them yet. Press <b>Calculate again</b> before approving.</p>}
+      <div className="guide-actions"><button className="secondary" onClick={goToInputs}>Change salary inputs</button><button className={period?.inputsChanged ? "primary" : "secondary"} disabled={busy} onClick={calculate}>Calculate again</button><button className="primary" disabled={busy || !!period?.inputsChanged} title={period?.inputsChanged ? "Calculate again first" : undefined} onClick={approve}>{busy ? "Working…" : "Approve salary"}</button></div>
     </>;
     if (key === "lock") return <><p>Approved. Locking freezes the figures and makes each person&apos;s payslip.</p>{guide.paidDaysRule === "velite_table" && period && <p className="guide-table-used">Paid-days table used: <b>{period.tableText}</b></p>}<div className="guide-actions"><button className="secondary" disabled={busy} onClick={sendBack}>Send back to change inputs</button><button className="primary" disabled={busy} onClick={lock}>{busy ? "Working…" : "Lock salary"}</button></div></>;
     return <><p>Locked: take-home total <b>{money(guide.totals.net)}</b>. After the bank payment is made, mark it as paid.</p><button className="primary" disabled={busy} onClick={markPaid}>{busy ? "Working…" : "Mark as paid"}</button></>;
