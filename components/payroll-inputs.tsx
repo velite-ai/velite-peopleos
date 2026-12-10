@@ -11,15 +11,15 @@ import { bandsFor, computePaidDays, holidayFromDay, monthCalendar, normaliseTabl
 type Row = {
   employeeId: string; code: string; name: string; position: string | null;
   expectedDays: number | null; presentDays: number | null; halfDays: number | null; unpaidDays: number | null;
-  paidLeaveDays: number; extraUnpaidDays: number; overtimeHours: number; advanceDeducted: number; advanceBalance?: number; noSalary: boolean; note: string; stoppedComing: boolean; saved: boolean;
+  paidLeaveDays: number; extraUnpaidDays: number; lwwDays?: number; overtimeHours: number; advanceDeducted: number; advanceBalance?: number; noSalary: boolean; note: string; stoppedComing: boolean; saved: boolean;
   joinDate: string; lastWorkingDate: string | null; presentEquivalent: number; paidLeaveMarked: number;
 };
 type Loaded = { status: string; editable: boolean; attendanceStatus: string | null; year: number; month: number; paidDaysRule: string; holidays: string[]; suggestedHolidays: string[]; paidDaysTable: TableRow[] | null; previousTable: { month: string; table: TableRow[] } | null; rows: Row[] };
 type TableDraftRow = { from: string; sundays: string; holidays: string };
-type Draft = { paidLeaveDays: string; extraUnpaidDays: string; overtimeHours: string; advanceDeducted: string; noSalary: boolean; note: string };
+type Draft = { paidLeaveDays: string; extraUnpaidDays: string; lwwDays: string; overtimeHours: string; advanceDeducted: string; noSalary: boolean; note: string };
 
-const toDraft = (row: Row): Draft => ({ paidLeaveDays: row.paidLeaveDays ? String(row.paidLeaveDays) : "", extraUnpaidDays: row.extraUnpaidDays ? String(row.extraUnpaidDays) : "", overtimeHours: row.overtimeHours ? String(row.overtimeHours) : "", advanceDeducted: row.advanceDeducted ? String(row.advanceDeducted) : "", noSalary: row.noSalary, note: row.note });
-const same = (a: Draft, b: Draft) => Number(a.paidLeaveDays || 0) === Number(b.paidLeaveDays || 0) && Number(a.extraUnpaidDays || 0) === Number(b.extraUnpaidDays || 0) && Number(a.overtimeHours || 0) === Number(b.overtimeHours || 0) && Number(a.advanceDeducted || 0) === Number(b.advanceDeducted || 0) && a.noSalary === b.noSalary && a.note.trim() === b.note.trim();
+const toDraft = (row: Row): Draft => ({ paidLeaveDays: row.paidLeaveDays ? String(row.paidLeaveDays) : "", extraUnpaidDays: row.extraUnpaidDays ? String(row.extraUnpaidDays) : "", lwwDays: row.lwwDays ? String(row.lwwDays) : "", overtimeHours: row.overtimeHours ? String(row.overtimeHours) : "", advanceDeducted: row.advanceDeducted ? String(row.advanceDeducted) : "", noSalary: row.noSalary, note: row.note });
+const same = (a: Draft, b: Draft) => Number(a.paidLeaveDays || 0) === Number(b.paidLeaveDays || 0) && Number(a.extraUnpaidDays || 0) === Number(b.extraUnpaidDays || 0) && Number(a.lwwDays || 0) === Number(b.lwwDays || 0) && Number(a.overtimeHours || 0) === Number(b.overtimeHours || 0) && Number(a.advanceDeducted || 0) === Number(b.advanceDeducted || 0) && a.noSalary === b.noSalary && a.note.trim() === b.note.trim();
 const nice = (value: string) => value.toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase()).replace(/\s+/g, " ").trim();
 const toTableDraft = (table: TableRow[] | null): TableDraftRow[] | null => table ? table.map(row => ({ from: String(row.from), sundays: String(row.sundays), holidays: String(row.holidays) })) : null;
 const draftNumbers = (draft: TableDraftRow[]): TableRow[] => draft.map(row => ({ from: row.from.trim() === "" ? NaN : Number(row.from), sundays: row.sundays.trim() === "" ? NaN : Number(row.sundays), holidays: row.holidays.trim() === "" ? NaN : Number(row.holidays) }));
@@ -86,7 +86,7 @@ export function PayrollInputs({ periodId, monthLabel, refreshKey, flash, onSaved
         method: "PUT", headers: { "content-type": "application/json" },
         body: JSON.stringify({
           payrollPeriodId: periodId, reason, ...(holidaysChanged ? { holidays } : {}), ...(tableChanged ? { paidDaysTable: activeTable } : {}), ...(tableChanged && activeTable ? { copyTableToOthers: copyToOthers } : {}),
-          rows: changed.map(row => { const d = drafts[row.employeeId]; return { employeeId: row.employeeId, paidLeaveDays: Number(d.paidLeaveDays || 0), extraUnpaidDays: Number(d.extraUnpaidDays || 0), overtimeHours: Number(d.overtimeHours || 0), advanceDeducted: Number(d.advanceDeducted || 0), noSalary: d.noSalary, note: d.note.trim() }; }),
+          rows: changed.map(row => { const d = drafts[row.employeeId]; return { employeeId: row.employeeId, paidLeaveDays: Number(d.paidLeaveDays || 0), extraUnpaidDays: Number(d.extraUnpaidDays || 0), lwwDays: Number(d.lwwDays || 0), overtimeHours: Number(d.overtimeHours || 0), advanceDeducted: Number(d.advanceDeducted || 0), noSalary: d.noSalary, note: d.note.trim() }; }),
         }),
       });
       const body = await response.json().catch(() => null);
@@ -99,7 +99,7 @@ export function PayrollInputs({ periodId, monthLabel, refreshKey, flash, onSaved
   }
 
   if (!loaded || !calendar) return <section className="panel salary-inputs"><div className="panel-head padded"><div><h2>Salary inputs</h2><p>Loading…</p></div></div></section>;
-  const withInputs = (loaded.rows || []).filter(row => { const d = drafts[row.employeeId]; return d && (Number(d.paidLeaveDays || 0) || Number(d.extraUnpaidDays || 0) || Number(d.overtimeHours || 0) || Number(d.advanceDeducted || 0) || d.noSalary); }).length;
+  const withInputs = (loaded.rows || []).filter(row => { const d = drafts[row.employeeId]; return d && (Number(d.paidLeaveDays || 0) || Number(d.extraUnpaidDays || 0) || Number(d.lwwDays || 0) || Number(d.overtimeHours || 0) || Number(d.advanceDeducted || 0) || d.noSalary); }).length;
   const pending = changed.length + (holidaysChanged ? 1 : 0) + (tableChanged ? 1 : 0);
   const monthTitle = monthName(`${loaded.year}-${String(loaded.month).padStart(2, "0")}`);
 
@@ -152,7 +152,7 @@ export function PayrollInputs({ periodId, monthLabel, refreshKey, flash, onSaved
       <div className="salary-inputs-bar"><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Find a name or code" aria-label="Find a person" />
         <button className="primary" disabled={!editable || busy || !pending} onClick={save}>{busy ? "Saving…" : pending ? `Save inputs (${pending})` : "Save inputs"}</button></div>
       <div className={`data-table salary-inputs-table ${table ? "table-rule" : ""}`}><div className="tr th">{table
-        ? <><span>PERSON</span><span>PRESENT</span><span>SUNDAYS</span><span>HOLIDAYS</span><span>PAID LEAVE</span><span>EXTRA UNPAID DAYS</span><span>PAID DAYS</span><span>OVERTIME (HRS)</span><span>ADVANCE (₹)</span><span>NO SALARY</span><span>NOTE</span></>
+        ? <><span>PERSON</span><span>PRESENT</span><span>SUNDAYS</span><span>HOLIDAYS</span><span>PAID LEAVE</span><span>EXTRA UNPAID DAYS</span><span>PAID DAYS</span><span>LEAVE WITH WAGES (DAYS)</span><span>OVERTIME (HRS)</span><span>ADVANCE (₹)</span><span>NO SALARY</span><span>NOTE</span></>
         : <><span>PERSON</span><span>PRESENT</span><span>UNPAID</span><span>PAID LEAVE</span><span>EXTRA UNPAID DAYS</span><span>OVERTIME (HRS)</span><span>ADVANCE (₹)</span><span>NO SALARY</span><span>NOTE</span></>}</div>
         {rows.map(row => {
           const d = drafts[row.employeeId] || toDraft(row);
@@ -172,7 +172,7 @@ export function PayrollInputs({ periodId, monthLabel, refreshKey, flash, onSaved
           return <div className={`tr ${d.noSalary ? "no-salary" : ""}`} key={row.employeeId}>
             <span><b>{nice(row.name)}<small>{row.code}{row.position ? ` · ${row.position}` : ""}</small></b></span>
             {table && pd
-              ? <><span>{pd.presentDays}</span><span>{pd.sundaysGranted}</span><span>{pd.holidaysGranted}{!pd.eligible && !d.noSalary && <small className="warn">{pd.reason.replace(": working days only", "")}</small>}</span>{leaveCell}{extraCell}<span><b>{Math.max(0, pd.payableDays - (d.noSalary ? 0 : Math.min(Number(d.extraUnpaidDays || 0), pd.payableDays)))}</b><small>of {pd.employedDays} employed</small></span>{rest}</>
+              ? <><span>{pd.presentDays}</span><span>{pd.sundaysGranted}</span><span>{pd.holidaysGranted}{!pd.eligible && !d.noSalary && <small className="warn">{pd.reason.replace(": working days only", "")}</small>}</span>{leaveCell}{extraCell}<span><b>{Math.max(0, pd.payableDays - (d.noSalary ? 0 : Math.min(Number(d.extraUnpaidDays || 0), pd.payableDays)))}</b><small>of {pd.employedDays} employed</small></span><span><input type="number" min="0" max="31" step="0.5" value={d.lwwDays} disabled={!editable || d.noSalary} onChange={event => set(row.employeeId, { lwwDays: event.target.value })} aria-label={`Leave with wages days for ${row.name}`} /></span>{rest}</>
               : <><span>{present === null ? "—" : present}</span><span>{row.unpaidDays === null ? "—" : row.unpaidDays}</span>{leaveCell}{extraCell}{rest}</>}
           </div>;
         })}

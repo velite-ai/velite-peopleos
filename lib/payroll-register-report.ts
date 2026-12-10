@@ -16,7 +16,7 @@ export type RegisterRow = {
     context?: Record<string, unknown>; lines?: Line[];
     provenance?: {
       paidDays?: { presentDays?: number; sundaysGranted?: number; holidaysGranted?: number; paidLeave?: number } | null;
-      salaryInputs?: { extraUnpaidApplied?: number; paidLeaveApplied?: number; noSalary?: boolean } | null;
+      salaryInputs?: { extraUnpaidApplied?: number; lwwDays?: number; paidLeaveApplied?: number; noSalary?: boolean } | null;
       attendanceEmployeeSummary?: { present_days?: number | string; half_days?: number | string } | null;
     };
   } | null;
@@ -43,7 +43,7 @@ export function dayBreakup(row: RegisterRow): DayBreakup {
   return { kind: "marked", inMonth, present, sundays: 0, holidays: 0, offPaid: Math.max(0, paid - present - paidLeave), paidLeave, extraUnpaid, paid, notPaid: Math.max(0, inMonth - paid) };
 }
 
-export type PayBreakup = { advanceTotal: number; monthly: number; earned: number; overtimeHours: number; overtimePay: number; gross: number; advance: number; pf: number; esi: number; lwf: number; otherDeductions: number; deductions: number; net: number };
+export type PayBreakup = { advanceTotal: number; monthly: number; earned: number; overtimeHours: number; overtimePay: number; lwwDays: number; lwwPay: number; gross: number; advance: number; pf: number; esi: number; lwf: number; otherDeductions: number; deductions: number; net: number };
 export function payBreakup(row: RegisterRow): PayBreakup {
   const context = row.calculation_trace?.context || {};
   const advance = row.calculation_trace?.lines?.some(line => line.code === "ADVANCE_RECOVERY") ? lineAmount(row, "ADVANCE_RECOVERY") : num(context.ADVANCE_ADJUSTED);
@@ -51,8 +51,9 @@ export function payBreakup(row: RegisterRow): PayBreakup {
     advanceTotal: Math.max(num(context.ADVANCE_BALANCE), advance),
     monthly: num(context.MONTHLY_BASIC) + num(context.MONTHLY_ALLOWANCES),
     // Earned salary is what is left of the gross after overtime, so it does not depend on what a company's rules are called.
-    earned: Math.max(0, num(row.gross_earnings) - lineAmount(row, "OVERTIME_PAY")),
+    earned: Math.max(0, num(row.gross_earnings) - lineAmount(row, "OVERTIME_PAY") - lineAmount(row, "LWW_PAY")),
     overtimeHours: num(context.OVERTIME_HOURS), overtimePay: lineAmount(row, "OVERTIME_PAY"),
+    lwwDays: lineAmount(row, "LWW_PAY") > 0 ? num(row.calculation_trace?.provenance?.salaryInputs?.lwwDays) : 0, lwwPay: lineAmount(row, "LWW_PAY"),
     gross: num(row.gross_earnings),
     advance,
     pf: num(context.PF_EMPLOYEE), esi: num(context.ESI_EMPLOYEE), lwf: num(context.LWF_EMPLOYEE),
@@ -61,7 +62,7 @@ export function payBreakup(row: RegisterRow): PayBreakup {
 }
 
 export function registerTotals(rows: RegisterRow[]): PayBreakup & { people: number } {
-  const total = { people: 0, advanceTotal: 0, monthly: 0, earned: 0, overtimeHours: 0, overtimePay: 0, gross: 0, advance: 0, pf: 0, esi: 0, lwf: 0, otherDeductions: 0, deductions: 0, net: 0 };
+  const total = { people: 0, advanceTotal: 0, monthly: 0, earned: 0, overtimeHours: 0, overtimePay: 0, lwwDays: 0, lwwPay: 0, gross: 0, advance: 0, pf: 0, esi: 0, lwf: 0, otherDeductions: 0, deductions: 0, net: 0 };
   for (const row of rows) { const p = payBreakup(row); total.people++; for (const key of Object.keys(p) as (keyof PayBreakup)[]) total[key] += p[key]; }
   return total;
 }
@@ -167,6 +168,7 @@ export function remarkFor(row: RegisterRow, month: string): string {
   if (b.paidLeave) parts.push(`+ ${d(b.paidLeave)} paid leave`);
   if (b.extraUnpaid) parts.push(`- ${d(b.extraUnpaid)} cut`);
   const out = [parts.length === 1 ? `${parts[0]} present` : `${parts.join(" ")} = ${d(b.paid)}`];
+  const lww = payBreakup(row); if (lww.lwwPay > 0) out.push(`LWW ${d(lww.lwwDays)} day${lww.lwwDays === 1 ? "" : "s"}`);
   const prefix = String(month).slice(0, 7);
   if (row.date_joined && String(row.date_joined).startsWith(prefix)) out.push(`Joined ${shortDate(String(row.date_joined))}`);
   if (row.last_working_date && String(row.last_working_date).startsWith(prefix)) out.push(`Left ${shortDate(String(row.last_working_date))}`);
@@ -201,12 +203,14 @@ export function simpleRegisterBlocks(info: RegisterInfo, rows: RegisterRow[]): P
     { kind: "gap" },
   );
   const days = list.map(dayBreakup); const pays = list.map(payBreakup);
+  const hasLww = pays.some(pay => pay.lwwPay > 0);
+  const lwwCols = hasLww ? [{ header: "LWW days", weight: 38, align: "right" as const }, { header: "LWW pay", weight: 44, align: "right" as const }] : [];
   blocks.push({
-    kind: "table", size: 9.5, zebra: true, grid: true, minRowHeight: 25, boldColumns: [3, 10],
+    kind: "table", size: 9.5, zebra: true, grid: true, minRowHeight: 25, boldColumns: [3, hasLww ? 12 : 10],
     // Column widths are in points (they only matter relative to each other) and are wide enough that no header word is cut in two.
-    columns: [{ header: "#", weight: 20 }, { header: "Employee", weight: 126 }, { header: "Days present", weight: 48, align: "right" }, { header: "Total days paid", weight: 44, align: "right" }, { header: "OT hours", weight: 40, align: "right" }, { header: "OT pay", weight: 44, align: "right" }, { header: "Monthly salary", weight: 52, align: "right" }, { header: "Gross pay", weight: 52, align: "right" }, { header: "Total advance", weight: 52, align: "right" }, { header: "Advance deducted", weight: 58, align: "right" }, { header: "Net payable", weight: 56, align: "right" }, { header: "Remarks", weight: 110 }, { header: "Signature", weight: 80 }],
-    rows: list.map((row, index) => [String(index + 1), `${row.employee_name || ""} (${row.employee_code || "-"})`, d(days[index].present), d(days[index].paid), dash(pays[index].overtimeHours, d), dash(pays[index].overtimePay, inr), inr(pays[index].monthly), inr(pays[index].gross), dash(pays[index].advanceTotal, inr), dash(pays[index].advance, inr), inr(pays[index].net), remarkFor(row, info.month), ""]),
-    foot: ["", `Total (${total.people} people)`, "", "", dash(total.overtimeHours, d), dash(total.overtimePay, inr), inr(total.monthly), inr(total.gross), dash(total.advanceTotal, inr), dash(total.advance, inr), inr(total.net), "", ""],
+    columns: [{ header: "#", weight: 20 }, { header: "Employee", weight: hasLww ? 112 : 126 }, { header: "Days present", weight: 48, align: "right" }, { header: "Total days paid", weight: 44, align: "right" }, { header: "OT hours", weight: 40, align: "right" }, { header: "OT pay", weight: 44, align: "right" }, ...lwwCols, { header: "Monthly salary", weight: 52, align: "right" }, { header: "Gross pay", weight: 52, align: "right" }, { header: "Total advance", weight: 52, align: "right" }, { header: "Advance deducted", weight: 58, align: "right" }, { header: "Net payable", weight: 56, align: "right" }, { header: "Remarks", weight: hasLww ? 96 : 110 }, { header: "Signature", weight: hasLww ? 70 : 80 }],
+    rows: list.map((row, index) => [String(index + 1), `${row.employee_name || ""} (${row.employee_code || "-"})`, d(days[index].present), d(days[index].paid), dash(pays[index].overtimeHours, d), dash(pays[index].overtimePay, inr), ...(hasLww ? [dash(pays[index].lwwDays, d), dash(pays[index].lwwPay, inr)] : []), inr(pays[index].monthly), inr(pays[index].gross), dash(pays[index].advanceTotal, inr), dash(pays[index].advance, inr), inr(pays[index].net), remarkFor(row, info.month), ""]),
+    foot: ["", `Total (${total.people} people)`, "", "", dash(total.overtimeHours, d), dash(total.overtimePay, inr), ...(hasLww ? [dash(total.lwwDays, d), dash(total.lwwPay, inr)] : []), inr(total.monthly), inr(total.gross), dash(total.advanceTotal, inr), dash(total.advance, inr), inr(total.net), "", ""],
   });
   return blocks;
 }
@@ -217,14 +221,14 @@ function cell(value: string | number): string {
   if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
-export const CSV_HEADER = ["Staff code", "Name", "Position", "Days in month", "Days present", "Sundays granted", "Holidays granted", "Weekly off / holiday paid as marked", "Paid leave", "Days cut", "Total days paid", "Days not paid", "Monthly salary", "Earned salary", "Overtime hours", "Overtime pay", "Gross", "Total advance", "Advance deducted", "PF", "ESI", "Welfare fund", "Other deductions", "Total deductions", "Net payable", "Remarks"];
+export const CSV_HEADER = ["Staff code", "Name", "Position", "Days in month", "Days present", "Sundays granted", "Holidays granted", "Weekly off / holiday paid as marked", "Paid leave", "Days cut", "Total days paid", "Days not paid", "Monthly salary", "Earned salary", "Overtime hours", "Overtime pay", "Leave with wages days", "Leave with wages pay", "Gross", "Total advance", "Advance deducted", "PF", "ESI", "Welfare fund", "Other deductions", "Total deductions", "Net payable", "Remarks"];
 export function registerCsv(rows: RegisterRow[], info: { month: string } = { month: "" }): string {
   const lines = [CSV_HEADER.map(cell).join(",")];
   for (const row of sorted(rows)) {
     const b = dayBreakup(row); const p = payBreakup(row);
-    lines.push([row.employee_code || "", row.employee_name || "", row.position || "", b.inMonth, b.present, b.kind === "table" ? b.sundays : "", b.kind === "table" ? b.holidays : "", b.kind === "marked" ? b.offPaid : "", b.paidLeave, b.extraUnpaid, b.paid, b.notPaid, p.monthly, p.earned, p.overtimeHours, p.overtimePay, p.gross, p.advanceTotal, p.advance, p.pf, p.esi, p.lwf, p.otherDeductions, p.deductions, p.net, b.kind === "table" ? remarkFor(row, info.month) : ""].map(cell).join(","));
+    lines.push([row.employee_code || "", row.employee_name || "", row.position || "", b.inMonth, b.present, b.kind === "table" ? b.sundays : "", b.kind === "table" ? b.holidays : "", b.kind === "marked" ? b.offPaid : "", b.paidLeave, b.extraUnpaid, b.paid, b.notPaid, p.monthly, p.earned, p.overtimeHours, p.overtimePay, p.lwwDays, p.lwwPay, p.gross, p.advanceTotal, p.advance, p.pf, p.esi, p.lwf, p.otherDeductions, p.deductions, p.net, b.kind === "table" ? remarkFor(row, info.month) : ""].map(cell).join(","));
   }
   const t = registerTotals(rows);
-  lines.push(["", `Total (${t.people} people)`, "", "", "", "", "", "", "", "", "", "", t.monthly, t.earned, t.overtimeHours, t.overtimePay, t.gross, t.advanceTotal, t.advance, t.pf, t.esi, t.lwf, t.otherDeductions, t.deductions, t.net, ""].map(cell).join(","));
+  lines.push(["", `Total (${t.people} people)`, "", "", "", "", "", "", "", "", "", "", t.monthly, t.earned, t.overtimeHours, t.overtimePay, t.lwwDays, t.lwwPay, t.gross, t.advanceTotal, t.advance, t.pf, t.esi, t.lwf, t.otherDeductions, t.deductions, t.net, ""].map(cell).join(","));
   return "﻿" + lines.join("\r\n");
 }
