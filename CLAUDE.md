@@ -924,3 +924,14 @@ Found on Velite Sciences November: the table and holidays were saved *after* the
 - the Salary guide's *Check and approve* step shows a warning, makes **Calculate again** the main button and disables **Approve salary**;
 - `POST /api/payroll/approve` refuses an approval with HTTP 409 until the month is calculated again (returning a month is unaffected).
 Months saved before this change have no stamp and behave as before.
+
+---
+
+## 53. Leave with Wages (LWW) — Dec 2026
+
+For the companies on the paid-days table (**Velite India, Velite Sciences, Others 1**: `business_heads.paid_days_rule='velite_table'`).
+- **Typed each month:** Salary inputs has a **Leave with wages (days)** box per person (`payroll_inputs.lww_days`, migration 038; whole or half days, 0–31; saved, audited and recalculated like the other inputs). Not available for the other companies' inputs screen.
+- **Amount** = LWW days × monthly basic ÷ days in the month, rounded to the rupee (`lwwPay`, `lib/payroll-input-rules.ts`, unit tested). The salary run (`app/api/payroll/run/route.ts`) adds it after the rules as the line **`LWW_PAY`** ("Leave with wages", earning) and to gross, net and employer cost; the trace keeps `provenance.salaryInputs.lwwDays / lwwAmount`. "Pay nothing" pays no LWW. It is not part of PF/ESI (those companies have none); the amount is the plain rupee total, so a different rate (e.g. basic + allowances) is a one-line change in `lwwPay`.
+- **Register:** when anyone has LWW, the screen, PDF and Excel register show **LWW days** and **LWW pay** columns; the Remarks add `LWW 2 days`; *Earned salary* in the Excel file excludes it.
+- **Record per financial year (April to March):** **Salary → Leave with wages** tab (`components/lww-record.tsx`, `GET /api/payroll/lww?businessHeadId=&fy=2026`, needs `payroll:read`): one row per person, one column per month (Apr … Mar), total days and total amount per person and per month, financial-year box (named by its starting year, `financialYearOf`), **Download for Excel**. Counted once a month has been calculated (review / approved / locked / paid); the hover shows the amount and the month's status. Rules: `lwwRecord`, `financialYearMonths`.
+- Not built: a yearly entitlement or running balance (e.g. 1 day per 20 days worked), paying LWW outside the monthly run.

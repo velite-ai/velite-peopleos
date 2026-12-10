@@ -95,3 +95,18 @@ test("CSV has every breakup column, a total row and defuses formulas", () => {
   assert.match(lines[3], /Total \(2 people\)/);
   assert.equal(lines[2].split(",").length, header.length);
 });
+
+test("leave with wages shows as its own columns, in the remarks and in the earned split", () => {
+  const lww = { ...tableRow, gross_earnings: 10400, net_pay: 9400, calculation_trace: { ...tableRow.calculation_trace, lines: [...tableRow.calculation_trace.lines, { code: "LWW_PAY", amount: 1000 }], provenance: { ...tableRow.calculation_trace.provenance, salaryInputs: { extraUnpaidApplied: 1, lwwDays: 1.5 } } } };
+  const pay = payBreakup(lww);
+  assert.equal(pay.lwwPay, 1000); assert.equal(pay.lwwDays, 1.5); assert.equal(pay.earned, 10400 - 1300 - 1000);
+  assert.match(remarkFor(lww, "2026-11-01"), /LWW 1\.5 days/);
+  const blocks = registerBlocks(info, [lww, tableRow]);
+  const list = blocks.filter(b => b.kind === "table").pop();
+  assert.ok(list.columns.some(c => c.header === "LWW pay"));
+  for (const row of list.rows) assert.equal(row.length, list.columns.length);
+  assert.equal(list.foot.length, list.columns.length);
+  const plain = registerBlocks(info, [tableRow]).filter(b => b.kind === "table").pop();
+  assert.ok(!plain.columns.some(c => c.header === "LWW pay"));
+  assert.match(registerCsv([lww], info), /Leave with wages pay/);
+});
