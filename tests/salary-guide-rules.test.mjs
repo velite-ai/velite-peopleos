@@ -56,3 +56,11 @@ test("describeTable gives one readable line", () => {
   assert.match(describeTable(null), /automatic/);
   assert.equal(describeTable([{ from: 0, sundays: 0, holidays: 0 }, { from: 7, sundays: 1, holidays: 0 }, { from: 13, sundays: 2, holidays: 1 }, { from: 21, sundays: 5, holidays: 2 }]), "0+ days → 0 Sundays · 7+ days → 1 Sunday · 13+ days → 2 Sundays + 1 holiday · 21+ days → 5 Sundays + 2 holidays");
 });
+
+test("an advance that takes the whole pay is called out", () => {
+  const flags = flagResults([
+    { employee_code: "1", employee_name: "A", payable_days: 30, net_pay: 0, gross_earnings: 9000, advance: 12000 },
+    { employee_code: "2", employee_name: "B", payable_days: 30, net_pay: 8000, gross_earnings: 9000, advance: 1000 },
+  ]);
+  assert.deepEqual(flags.map(flag => [flag.code, flag.reason]), [["1", "Advance deducted (₹12,000) takes the whole pay"]]);
+});

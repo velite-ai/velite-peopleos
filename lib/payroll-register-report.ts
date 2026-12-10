@@ -171,6 +171,8 @@ export function remarkFor(row: RegisterRow, month: string): string {
   if (row.date_joined && String(row.date_joined).startsWith(prefix)) out.push(`Joined ${shortDate(String(row.date_joined))}`);
   if (row.last_working_date && String(row.last_working_date).startsWith(prefix)) out.push(`Left ${shortDate(String(row.last_working_date))}`);
   if (row.calculation_trace?.provenance?.salaryInputs?.noSalary) out.push("No salary");
+  const pay = payBreakup(row); const left = Math.round((pay.advanceTotal - pay.advance) * 100) / 100;
+  if (pay.advanceTotal > 0 && left > 0) out.push(`Advance left ${inr(left)}`);
   if (row.input_note && row.input_note.trim()) out.push(row.input_note.trim());
   return out.join(" · ");
 }
