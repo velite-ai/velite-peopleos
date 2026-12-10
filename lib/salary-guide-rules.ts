@@ -93,3 +93,11 @@ export function describeTable(table: TableRowLike[] | null | undefined): string 
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
   return table.map(row => `${row.from}+ days → ${plural(row.sundays, "Sunday")}${row.holidays ? ` + ${plural(row.holidays, "holiday")}` : ""}`).join(" · ");
 }
+
+/** True when the salary inputs, holidays or paid-days table were saved after the last calculation, so the register does not show them yet. */
+export function inputsChangedSinceCalculation(calculatedAt: string | Date | null | undefined, inputsChangedAt: string | Date | null | undefined): boolean {
+  if (!calculatedAt || !inputsChangedAt) return false;
+  const calculated = new Date(calculatedAt).getTime(); const changed = new Date(inputsChangedAt).getTime();
+  if (Number.isNaN(calculated) || Number.isNaN(changed)) return false;
+  return changed > calculated;
+}

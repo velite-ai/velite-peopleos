@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describeTable, currentStepIndex, defaultGuideMonth, defaultPayDate, flagResults, guideSteps, monthEnd } from "../lib/salary-guide-rules.ts";
+import { inputsChangedSinceCalculation, describeTable, currentStepIndex, defaultGuideMonth, defaultPayDate, flagResults, guideSteps, monthEnd } from "../lib/salary-guide-rules.ts";
 
 const state = (attendance, periodStatus, unmarked = 0) => ({ attendance, periodStatus, unmarked });
 
@@ -63,4 +63,11 @@ test("an advance that takes the whole pay is called out", () => {
     { employee_code: "2", employee_name: "B", payable_days: 30, net_pay: 8000, gross_earnings: 9000, advance: 1000 },
   ]);
   assert.deepEqual(flags.map(flag => [flag.code, flag.reason]), [["1", "Advance deducted (₹12,000) takes the whole pay"]]);
+});
+
+test("inputs saved after the last calculation are noticed", () => {
+  assert.equal(inputsChangedSinceCalculation("2026-12-10T10:00:00Z", "2026-12-10T10:05:00Z"), true);
+  assert.equal(inputsChangedSinceCalculation("2026-12-10T10:05:00Z", "2026-12-10T10:00:00Z"), false);
+  assert.equal(inputsChangedSinceCalculation(null, "2026-12-10T10:00:00Z"), false);
+  assert.equal(inputsChangedSinceCalculation("2026-12-10T10:00:00Z", null), false);
 });

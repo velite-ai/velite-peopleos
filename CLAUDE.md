@@ -913,3 +913,13 @@ Advances were kept on a separate sheet ("Worker Advance Tracker", e.g. 14 accoun
 - **Register:** *Total advance* = balance before this month's deduction, *Advance deducted* = what was taken; the Remarks column adds `Advance left N`.
 - Applies to every company. The advance sheet's data is never stored in the repository: it is pasted at run time.
 
+
+---
+
+## 52. "Inputs changed since calculated" safeguard — Dec 2026
+
+Found on Velite Sciences November: the table and holidays were saved *after* the salary was calculated, so the register still showed the old days (`21 + 4 Sun`) while the Salary inputs panel showed the new ones.
+`payroll_periods.inputs_changed_at` (migration 037) is stamped whenever Salary inputs, the month's holidays or its paid-days table are saved (also on the other companies a table is copied to). If it is later than `calculated_at` (`inputsChangedSinceCalculation`, `lib/salary-guide-rules.ts`, unit tested):
+- the Salary guide's *Check and approve* step shows a warning, makes **Calculate again** the main button and disables **Approve salary**;
+- `POST /api/payroll/approve` refuses an approval with HTTP 409 until the month is calculated again (returning a month is unaffected).
+Months saved before this change have no stamp and behave as before.

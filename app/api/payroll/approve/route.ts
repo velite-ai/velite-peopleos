@@ -3,16 +3,18 @@ import { apiError, fail, ok, requireApiUser } from "@/lib/api";
 import { hasRoleForScope } from "@/lib/auth";
 import { db } from "@/lib/database";
 import { payrollApprovalMode } from "@/lib/payroll-approval-mode";
+import { inputsChangedSinceCalculation } from "@/lib/salary-guide-rules";
 
 const schema=z.object({payrollPeriodId:z.uuid(),decision:z.enum(['approve','return']),reason:z.string().min(3).max(1000)});
 
 export async function POST(request:Request){
   try{
     const input=schema.parse(await request.json());const sql=db();
-    const [period]=await sql<{business_head_id:string;status:string;calculated_by:string|null}[]>`SELECT business_head_id,status,calculated_by FROM payroll_periods WHERE id=${input.payrollPeriodId}`;
+    const [period]=await sql<{business_head_id:string;status:string;calculated_by:string|null;calculated_at:string|null;inputs_changed_at:string|null}[]>`SELECT business_head_id,status,calculated_by,calculated_at::text AS calculated_at,inputs_changed_at::text AS inputs_changed_at FROM payroll_periods WHERE id=${input.payrollPeriodId}`;
     if(!period)return fail('Payroll period not found',404);
     const user=await requireApiUser('payroll:approve',period.business_head_id);if(user instanceof Response)return user;
     if(!['review','approved'].includes(period.status))return fail('Payroll is not ready for an approval decision',409);
+    if(input.decision==='approve'&&period.status==='review'&&inputsChangedSinceCalculation(period.calculated_at,period.inputs_changed_at))return fail('The salary inputs, holidays or paid-days table were changed after the last calculation. Press Calculate again first, so the register shows them.',409);
     const result=await sql.begin(async tx=>{
       await tx`SELECT pg_advisory_xact_lock(hashtext(${`payroll-approval:${input.payrollPeriodId}`}))`;
       const approvals=await tx<{stage:string;actor_user_id:string}[]>`SELECT stage,actor_user_id FROM payroll_approval_steps WHERE payroll_period_id=${input.payrollPeriodId} AND decision='approve' AND active=true ORDER BY created_at`;
