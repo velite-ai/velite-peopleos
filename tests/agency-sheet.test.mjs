@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractPdfText, textWidth } from "../lib/pdf-text.mjs";
-import { checkAgencySheet, compareAgency, parseAgencySheet } from "../lib/agency-sheet-rules.mjs";
+import { adoptSheetRow, checkAgencySheet, compareAgency, parseAgencySheet, SKIP } from "../lib/agency-sheet-rules.mjs";
 
 // A tiny made-up PDF (one page turned 90 degrees, plain text stream) to prove the reader finds text and positions, including a jump inside a TJ array.
 function tinyPdf(stream, extra = "") {
@@ -80,4 +80,38 @@ test("people are matched by staff code (zeros ignored) then by name, and only re
   assert.equal(r.summary.same, 2); assert.equal(r.summary.different, 1); assert.equal(r.summary.onlySheet, 1); assert.equal(r.summary.onlyApp, 1);
   // sub-rupee rounding is not a difference
   assert.equal(compareAgency([sheet[0]], [{ ...app[0], gross: 20000.4 }]).people[0].status, "same");
+});
+
+test("a chosen link beats matching, and 'leave out' is not a blocker", () => {
+  const sheet = [{ section: "salary", code: "63", name: "SHIV SHARMA", days: 27, dues: 23400, epf: 0, esi: 0, lwf: 5, advance: 0, deductions: 5, net: 23395 }, { section: "salary", code: "7", name: "NO ONE", days: 30, dues: 100, epf: 0, esi: 0, lwf: 5, advance: 0, deductions: 5, net: 95 }];
+  const app = [{ code: "VEL-110", name: "Shiv Kumar", days: 27, gross: 23400, pf: 0, esi: 0, lwf: 5, advance: 0, deductions: 5, net: 23395 }];
+  const r = compareAgency(sheet, app, { "63": "VEL-110", "7": SKIP });
+  assert.deepEqual(r.people.map(p => `${p.code}:${p.status}`), ["63:same", "7:skipped"]);
+  assert.equal(r.summary.skipped, 1); assert.equal(r.summary.onlyApp, 0); assert.equal(r.summary.sheetNet, 23395);
+});
+
+test("adopting the sheet sets days, earnings and deductions head by head and keeps the app's own figures", () => {
+  const result = {
+    payable_days: 26, calendar_days: 30, gross_earnings: 26000, deductions: 1500, net_pay: 24500, employer_cost: 27000,
+    calculation_trace: { grossEarnings: 26000, context: { MONTHLY_BASIC: 30000, ADVANCE_LEDGER_BALANCE: 0, PAYABLE_DAYS: 26 },
+      lines: [{ code: "PAYABLE_DAYS", category: "calculation", amount: 26 }, { code: "EARNED_BASIC", category: "earning", amount: 26000 }, { code: "PF_EMPLOYEE", category: "deduction", amount: 1500 }, { code: "LWF_EMPLOYER", category: "employer_contribution", amount: 20 }], provenance: { x: 1 } },
+  };
+  const sheet = { section: "salary", serial: 6, code: "82", name: "T", days: 29.5, wages: 14750, earnedHra: 0, earnedCa: 0, earnedOa: 0, dues: 14750, esi: 111, epf: 1770, lwf: 5, advance: 0, deductions: 1886, net: 12864 };
+  const out = adoptSheetRow(result, sheet, { appliedAt: "2026-12-10T00:00:00Z", file: "x.pdf" });
+  assert.equal(out.payable_days, 29.5); assert.equal(out.absent_days, 0.5);
+  assert.equal(out.gross_earnings, 14750); assert.equal(out.deductions, 1886); assert.equal(out.net_pay, 12864);
+  const line = code => out.calculation_trace.lines.find(l => l.code === code)?.amount;
+  assert.equal(line("EARNED_BASIC"), 14750); assert.equal(line("PF_EMPLOYEE"), 1770); assert.equal(line("ESI_EMPLOYEE"), 111); assert.equal(line("LWF_EMPLOYEE"), 5);
+  assert.equal(line("PF_EMPLOYER_EPS"), Math.round(14750 * 0.0833)); assert.equal(line("ESI_EMPLOYER"), Math.round(14750 * 0.0325)); assert.equal(line("LWF_EMPLOYER"), 20);
+  assert.equal(line("PAYABLE_DAYS"), 29.5);
+  assert.equal(out.calculation_trace.context.PF_EMPLOYEE, 1770);
+  assert.deepEqual(out.calculation_trace.provenance.agencySheet.before, { payableDays: 26, gross: 26000, deductions: 1500, net: 24500, employerCost: 27000 });
+  // applying again keeps the first "before" and gives the same figures
+  const twice = adoptSheetRow({ ...result, ...out }, sheet, { appliedAt: "later" });
+  assert.equal(twice.net_pay, 12864); assert.equal(twice.calculation_trace.provenance.agencySheet.before.net, 24500);
+  // anything the heads do not explain goes to an "other" line so the totals still equal the sheet
+  const odd = adoptSheetRow(result, { ...sheet, wages: 10000, dues: 14750, deductions: 2000, net: 12750 });
+  assert.equal(odd.gross_earnings, 14750); assert.equal(odd.deductions, 2000); assert.equal(odd.net_pay, 12750);
+  assert.equal(odd.calculation_trace.lines.find(l => l.code === "AGENCY_OTHER_EARNINGS").amount, 4750);
+  assert.equal(odd.calculation_trace.lines.find(l => l.code === "OTHER_DEDUCTIONS").amount, 114);
 });

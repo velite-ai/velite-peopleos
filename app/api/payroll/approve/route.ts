@@ -4,6 +4,7 @@ import { hasRoleForScope } from "@/lib/auth";
 import { db } from "@/lib/database";
 import { payrollApprovalMode } from "@/lib/payroll-approval-mode";
 import { inputsChangedSinceCalculation } from "@/lib/salary-guide-rules";
+import { applyAgencySheet } from "@/lib/agency-apply";
 
 const schema=z.object({payrollPeriodId:z.uuid(),decision:z.enum(['approve','return']),reason:z.string().min(3).max(1000)});
 
@@ -37,12 +38,15 @@ export async function POST(request:Request){
       if(stage==='finance'&&!hasRoleForScope(user,['FINANCE_APPROVER'],period.business_head_id))throw new Error('FINANCE_ROLE_REQUIRED');
       if(finance)return{status:'approved',stage:'finance',decision:'approve',alreadyApproved:true};
       if(reviewer?.actor_user_id===user.id)return null;
+      // An agency sheet attached to the month decides the figures: set every saved result to it before the approval is recorded.
+      if(period.status==='review'){const adopted=await applyAgencySheet(tx,input.payrollPeriodId,user.id);if(adopted&&'blocked' in adopted)throw new Error('AGENCY_BLOCKED:'+adopted.blocked.join(' | '));}
       await tx`INSERT INTO payroll_approval_steps (payroll_period_id,stage,decision,actor_user_id,reason) VALUES (${input.payrollPeriodId},${stage},'approve',${user.id},${input.reason})`;
       const next=stage==='finance'||simple?'approved':'review';
       await tx`UPDATE payroll_periods SET status=${next} WHERE id=${input.payrollPeriodId}`;
       await tx`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,reason,after_data) VALUES (${user.id},${`payroll.${stage}_approve`},'payroll_period',${input.payrollPeriodId},${period.business_head_id},${input.reason},${JSON.stringify({stage,status:next,...(samePerson?{calculatedAndApprovedBySamePerson:true}:{})})}::jsonb)`;
       return{status:next,stage,decision:'approve'};
-    }).catch(error=>{if(error instanceof Error&&['REVIEWER_ROLE_REQUIRED','FINANCE_ROLE_REQUIRED'].includes(error.message))return error.message;throw error;});
+    }).catch(error=>{if(error instanceof Error&&['REVIEWER_ROLE_REQUIRED','FINANCE_ROLE_REQUIRED'].includes(error.message))return error.message;if(error instanceof Error&&error.message.startsWith('AGENCY_BLOCKED:'))return error.message;throw error;});
+    if(typeof result==='string'&&result.startsWith('AGENCY_BLOCKED:'))return fail(`The agency sheet cannot be used yet: ${result.slice(15)}`,409);
     if(result==='REVIEWER_ROLE_REQUIRED')return fail('An HR administrator must perform the reviewer approval',403);
     if(result==='FINANCE_ROLE_REQUIRED')return fail('A finance approver must perform the finance approval',403);
     if(!result)return fail('Payroll maker and approvers must be different people',409);
