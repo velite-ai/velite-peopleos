@@ -110,3 +110,10 @@ test("leave with wages shows as its own columns, in the remarks and in the earne
   assert.ok(!plain.columns.some(c => c.header === "LWW pay"));
   assert.match(registerCsv([lww], info), /Leave with wages pay/);
 });
+
+test("a row set to the agency sheet shows its days as per the sheet, not as off/holiday days", () => {
+  const row = { ...markedRow, payable_days: 15, calendar_days: 30, calculation_trace: { ...markedRow.calculation_trace, provenance: { ...markedRow.calculation_trace.provenance, agencySheet: { adopted: true } } } };
+  const b = dayBreakup(row);
+  assert.equal(b.agency, true); assert.equal(b.paid, 15); assert.equal(b.offPaid, 0);
+  assert.match(remarkFor(row, "2026-11-01"), /15 days as per agency sheet/);
+});

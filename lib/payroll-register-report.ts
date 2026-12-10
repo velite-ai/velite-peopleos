@@ -15,6 +15,7 @@ export type RegisterRow = {
   calculation_trace?: {
     context?: Record<string, unknown>; lines?: Line[];
     provenance?: {
+      agencySheet?: { adopted?: boolean } | null;
       paidDays?: { presentDays?: number; sundaysGranted?: number; holidaysGranted?: number; paidLeave?: number } | null;
       salaryInputs?: { extraUnpaidApplied?: number; lwwDays?: number; paidLeaveApplied?: number; noSalary?: boolean } | null;
       attendanceEmployeeSummary?: { present_days?: number | string; half_days?: number | string } | null;
@@ -30,7 +31,7 @@ const sorted = (rows: RegisterRow[]) => [...rows].sort((a, b) => String(a.employ
 const lineAmount = (row: RegisterRow, code: string) => num((row.calculation_trace?.lines || []).find(line => line.code === code)?.amount);
 
 /** The parts of a person's paid days. Companies on the paid-days table have Sundays and holidays worked out; the others are paid weekly offs / holidays as marked. */
-export type DayBreakup = { kind: "table" | "marked"; inMonth: number; present: number; sundays: number; holidays: number; offPaid: number; paidLeave: number; extraUnpaid: number; paid: number; notPaid: number };
+export type DayBreakup = { agency?: boolean; kind: "table" | "marked"; inMonth: number; present: number; sundays: number; holidays: number; offPaid: number; paidLeave: number; extraUnpaid: number; paid: number; notPaid: number };
 export function dayBreakup(row: RegisterRow): DayBreakup {
   const inMonth = num(row.calendar_days);
   const paid = num(row.payable_days);
@@ -40,7 +41,8 @@ export function dayBreakup(row: RegisterRow): DayBreakup {
   if (pd) return { kind: "table", inMonth, present: num(pd.presentDays), sundays: num(pd.sundaysGranted), holidays: num(pd.holidaysGranted), offPaid: 0, paidLeave: num(pd.paidLeave), extraUnpaid, paid, notPaid: Math.max(0, inMonth - paid) };
   const present = num(provenance?.attendanceEmployeeSummary?.present_days);
   const paidLeave = num(provenance?.salaryInputs?.paidLeaveApplied);
-  return { kind: "marked", inMonth, present, sundays: 0, holidays: 0, offPaid: Math.max(0, paid - present - paidLeave), paidLeave, extraUnpaid, paid, notPaid: Math.max(0, inMonth - paid) };
+  const agency = Boolean(provenance?.agencySheet?.adopted);
+  return { agency, kind: "marked", inMonth, present, sundays: 0, holidays: 0, offPaid: agency ? 0 : Math.max(0, paid - present - paidLeave), paidLeave: agency ? 0 : paidLeave, extraUnpaid: agency ? 0 : extraUnpaid, paid, notPaid: Math.max(0, inMonth - paid) };
 }
 
 export type PayBreakup = { advanceTotal: number; monthly: number; earned: number; overtimeHours: number; overtimePay: number; lwwDays: number; lwwPay: number; gross: number; advance: number; pf: number; esi: number; lwf: number; otherDeductions: number; deductions: number; net: number };
@@ -167,7 +169,7 @@ export function remarkFor(row: RegisterRow, month: string): string {
   if (b.holidays) parts.push(`+ ${d(b.holidays)} Hol`);
   if (b.paidLeave) parts.push(`+ ${d(b.paidLeave)} paid leave`);
   if (b.extraUnpaid) parts.push(`- ${d(b.extraUnpaid)} cut`);
-  const out = [parts.length === 1 ? `${parts[0]} present` : `${parts.join(" ")} = ${d(b.paid)}`];
+  const out = [b.agency ? `${d(b.paid)} days as per agency sheet` : parts.length === 1 ? `${parts[0]} present` : `${parts.join(" ")} = ${d(b.paid)}`];
   const lww = payBreakup(row); if (lww.lwwPay > 0) out.push(`LWW ${d(lww.lwwDays)} day${lww.lwwDays === 1 ? "" : "s"}`);
   const prefix = String(month).slice(0, 7);
   if (row.date_joined && String(row.date_joined).startsWith(prefix)) out.push(`Joined ${shortDate(String(row.date_joined))}`);

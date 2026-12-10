@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { apiError, fail, ok, requireApiUser } from "@/lib/api";
 import { db } from "@/lib/database";
+import { applyAgencySheet } from "@/lib/agency-apply";
 import { checkAgencySheet, compareAgency, parseAgencySheet, SKIP } from "@/lib/agency-sheet-rules.mjs";
 import { extractPdfText, textWidth } from "@/lib/pdf-text.mjs";
 
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
     const matched = comparison.summary.same + comparison.summary.different;
     const counted = parsed.rows.length - comparison.summary.skipped;
     if (counted > 0 && matched < counted / 2) issues.push(`Only ${matched} of the ${counted} people on the sheet match this company's staff. Is this the right company and month?`);
-    let attached = false;
+    let attached = false; let applied: Awaited<ReturnType<typeof applyAgencySheet>> = null;
     if (attach) {
       if (issues.length) return fail(`The sheet cannot be attached until this is sorted out: ${issues[0]}`, 409);
       await sql`INSERT INTO payroll_agency_sheets (payroll_period_id,file_name,file_sha256,rows,links,summary,uploaded_by,uploaded_at)
@@ -75,9 +76,10 @@ export async function POST(request: Request) {
         if (employee) await sql`INSERT INTO agency_sheet_links (business_head_id,sheet_code,employee_id,created_by,updated_at) VALUES (${period.business_head_id}::uuid,${sheetCode},${employee.id}::uuid,${user.id}::uuid,now()) ON CONFLICT (business_head_id,sheet_code) DO UPDATE SET employee_id=EXCLUDED.employee_id,created_by=EXCLUDED.created_by,updated_at=now()`;
       }
       await sql`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,after_data,reason) VALUES (${user.id}::uuid,'payroll.agency_sheet_attached','payroll_period',${period.id}::uuid,${period.business_head_id}::uuid,${JSON.stringify({ file: file.name, people: parsed.rows.length, links: effectiveLinks, summary: comparison.summary })}::jsonb,'Agency sheet attached to the salary month')`;
+      applied = await sql.begin(tx => applyAgencySheet(tx, period.id, user.id)).catch(() => null);
       attached = true;
     }
-    return ok({ company: period.company, month: period.period_month.slice(0, 7), periodStatus: period.status, issues, printed: parsed.printed, attached, fileName: file.name, links: effectiveLinks, ...comparison });
+    return ok({ company: period.company, month: period.period_month.slice(0, 7), periodStatus: period.status, issues, printed: parsed.printed, attached, applied: applied && "done" in applied ? applied.done : null, fileName: file.name, links: effectiveLinks, ...comparison });
   } catch (error) { return apiError(error); }
 }
 

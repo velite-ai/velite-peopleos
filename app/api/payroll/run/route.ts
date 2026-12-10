@@ -5,6 +5,7 @@ import { apiError, fail, ok, requireApiUser } from "@/lib/api";
 import { db } from "@/lib/database";
 import { calculatePayroll, PayrollContext, PayrollRule } from "@/lib/payroll-engine";
 import { payrollApprovalMode } from "@/lib/payroll-approval-mode";
+import { applyAgencySheet } from "@/lib/agency-apply";
 import { applySalaryInputs, cleanInput, lwwPay, NO_INPUT } from "@/lib/payroll-input-rules";
 import { computePaidDays, normaliseTable, type TableRow } from "@/lib/paid-days-rules";
 
@@ -112,6 +113,8 @@ export async function POST(request:Request){
         results.push(saved);
       }
       await tx`UPDATE payroll_periods SET status='review',calculated_by=${user.id},calculated_at=now() WHERE id=${period.id}`;
+      // An agency sheet attached to the month is final: put its figures over the app's own calculation straight away (anyone it cannot match stays as calculated; approving refuses until that is sorted out).
+      await applyAgencySheet(tx,period.id,user.id);
       await tx`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,after_data,reason) VALUES (${user.id},'payroll.calculate','payroll_period',${period.id},${period.business_head_id},${JSON.stringify({employees:results.length,totalNet,attendanceMonthId:attendanceMonth.id,attendanceChecksum,ruleVersions:dbRules.map(rule=>({id:rule.id,code:rule.code,version:rule.version}))})}::jsonb,'Payroll calculated from locked attendance snapshot')`;
       return results;
     });
