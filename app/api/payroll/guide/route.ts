@@ -41,10 +41,12 @@ export async function GET(request: Request) {
       totals = results.reduce((sum, row) => ({ people: sum.people + 1, gross: sum.gross + Number(row.gross_earnings || 0), deductions: sum.deductions + Number(row.deductions || 0), net: sum.net + Number(row.net_pay || 0) }), totals);
       flags = flagResults(results);
     }
+    const [agency] = await sql<{ file_name: string; uploaded_at: string; summary: Record<string, number> }[]>`SELECT file_name, uploaded_at::text AS uploaded_at, summary FROM payroll_agency_sheets WHERE payroll_period_id=${period?.id ?? null}::uuid`;
     return ok({
       company: head.name, paidDaysRule: head.paid_days_rule, month, start, end,
       attendance: attendance ? { status: attendance.status, employeeCount: attendance.employee_count, exceptionCount: attendance.exception_count } : null,
       period: period ? { id: period.id, status: period.status, payDate: period.pay_date, holidays: period.holidays, tableTyped: period.table_typed, tableText: describeTable(period.paid_days_table), calculatedBy: period.calculated_by, inputsChanged: inputsChangedSinceCalculation(period.calculated_at, period.inputs_changed_at) } : null,
+      agencySheet: agency ? { fileName: agency.file_name, uploadedAt: agency.uploaded_at, summary: agency.summary } : null,
       peopleInRun: people.length, missingPay, unmarked, totals, flags,
       you: { id: user.id, superAdmin: user.roles.some(role => role.code === "SUPER_ADMIN") },
     });
