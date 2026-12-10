@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bandsFor, computePaidDays, monthCalendar, normaliseTable, rowEnd, tableFromBands } from "../lib/paid-days-rules.ts";
+import { holidayFromDay, bandsFor, computePaidDays, monthCalendar, normaliseTable, rowEnd, tableFromBands } from "../lib/paid-days-rules.ts";
 
 const OCT = ["2026-10-02", "2026-10-20"];
 const base = { year: 2026, month: 10, joinDate: "2025-01-01", lastWorkingDate: null, presentDays: 0, paidLeaveMarked: 0, paidLeaveInput: 0, holidays: OCT, noSalary: false };
@@ -152,4 +152,15 @@ test("each row ends just below the next one starts; the automatic table can be c
   assert.deepEqual(rows.map(r => [r.from, r.sundays, r.holidays]), [[0, 0, 0], [8, 0, 0], [10, 1, 0], [13.5, 2, 1], [17.5, 3, 2], [22, 4, 2]]);
   assert.equal(normaliseTable(rows).ok, true);
   assert.equal(computePaidDays({ ...base, presentDays: 22, table: rows }).payableDays, days({ presentDays: 22 }).payableDays);
+});
+
+test("a holiday typed as the day of the month becomes a date in that month", () => {
+  assert.deepEqual(holidayFromDay("9", 2026, 11), { ok: true, date: "2026-11-09" });
+  assert.deepEqual(holidayFromDay(" 24 ", 2026, 11), { ok: true, date: "2026-11-24" });
+  assert.equal(holidayFromDay("31", 2026, 11).ok, false);
+  assert.equal(holidayFromDay("29", 2027, 2).ok, false);
+  assert.equal(holidayFromDay("29", 2028, 2).ok, true);
+  assert.equal(holidayFromDay("0", 2026, 11).ok, false);
+  assert.equal(holidayFromDay("", 2026, 11).ok, false);
+  assert.equal(holidayFromDay("9 Nov", 2026, 11).ok, false);
 });

@@ -508,6 +508,7 @@ main[data-area="diwali-gifts"]{page:diwali}
 @media(max-width:760px){.salary-guide .panel-head{flex-direction:column;align-items:flex-start;gap:10px}.guide-steps{padding:4px 14px 14px}}
 .guide-table-used{background:#eef4ff;border:1px solid #cfdcf3;border-radius:8px;padding:9px 12px;color:#2c4670;font-size:15px}
 .register-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}@media print{.register-actions{display:none!important}}
+.paid-days-holidays input.holiday-day{width:74px;height:38px;border:1px solid #cdd6d1;border-radius:8px;padding:0 10px;font-size:16px;text-align:center}
 /* Salary register: the month at a glance and the wider table with the breakup of days */
 .register-glance{display:flex;flex-wrap:wrap;gap:12px 36px;padding:14px 20px;background:#f8fbf9;border-top:1px solid #e2e8e4;border-bottom:1px solid #e2e8e4}.register-glance>div{min-width:150px}.register-glance span{display:block;font-size:12px;color:#4d5a53;font-weight:700}.register-glance b{display:block;font-size:15px;margin-top:3px;color:#23302a;font-weight:700}.register-glance>div:last-child{flex-basis:100%}
 .payroll-results .data-table{min-width:1400px}.payroll-results .tr{grid-template-columns:1.9fr .7fr .7fr .7fr .8fr 1.1fr .9fr .85fr .75fr .6fr .6fr .85fr .95fr}
