@@ -61,7 +61,7 @@ export function defaultPayDate(month: string): string {
   return new Date(Date.UTC(year, number, 10)).toISOString().slice(0, 10);
 }
 
-export type ResultLike = { employee_code: string; employee_name: string; payable_days: number | string; net_pay: number | string; prior_net?: number | string | null };
+export type ResultLike = { employee_code: string; employee_name: string; payable_days: number | string; net_pay: number | string; prior_net?: number | string | null; gross_earnings?: number | string | null; advance?: number | string | null };
 export type Flag = { code: string; name: string; reason: string };
 /** Share of change against last month's net pay that makes a person worth a second look. */
 export const BIG_CHANGE = 0.25;
@@ -74,6 +74,8 @@ export function flagResults(rows: ResultLike[]): Flag[] {
     const days = Number(row.payable_days || 0);
     const base = { code: row.employee_code, name: row.employee_name };
     if (days <= 0) { flags.push({ ...base, reason: "0 days paid" }); continue; }
+    const advance = Number(row.advance || 0); const gross = Number(row.gross_earnings || 0);
+    if (advance > 0 && gross > 0 && advance >= gross) { flags.push({ ...base, reason: `Advance deducted (₹${Math.round(advance).toLocaleString("en-IN")}) takes the whole pay` }); continue; }
     if (net <= 0) { flags.push({ ...base, reason: "Take-home is ₹0" }); continue; }
     const prior = row.prior_net === null || row.prior_net === undefined ? null : Number(row.prior_net);
     if (prior && prior > 0) {
@@ -90,4 +92,12 @@ export function describeTable(table: TableRowLike[] | null | undefined): string 
   if (!table || !table.length) return "the automatic table (worked out from the month's working days)";
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
   return table.map(row => `${row.from}+ days → ${plural(row.sundays, "Sunday")}${row.holidays ? ` + ${plural(row.holidays, "holiday")}` : ""}`).join(" · ");
+}
+
+/** True when the salary inputs, holidays or paid-days table were saved after the last calculation, so the register does not show them yet. */
+export function inputsChangedSinceCalculation(calculatedAt: string | Date | null | undefined, inputsChangedAt: string | Date | null | undefined): boolean {
+  if (!calculatedAt || !inputsChangedAt) return false;
+  const calculated = new Date(calculatedAt).getTime(); const changed = new Date(inputsChangedAt).getTime();
+  if (Number.isNaN(calculated) || Number.isNaN(changed)) return false;
+  return changed > calculated;
 }

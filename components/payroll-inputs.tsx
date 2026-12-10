@@ -5,12 +5,13 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { advanceWarnings } from "@/lib/advance-rules";
 import { bandsFor, computePaidDays, holidayFromDay, monthCalendar, normaliseTable, rowEnd, tableFromBands, type TableRow } from "@/lib/paid-days-rules";
 
 type Row = {
   employeeId: string; code: string; name: string; position: string | null;
   expectedDays: number | null; presentDays: number | null; halfDays: number | null; unpaidDays: number | null;
-  paidLeaveDays: number; extraUnpaidDays: number; overtimeHours: number; advanceDeducted: number; noSalary: boolean; note: string; stoppedComing: boolean; saved: boolean;
+  paidLeaveDays: number; extraUnpaidDays: number; overtimeHours: number; advanceDeducted: number; advanceBalance?: number; noSalary: boolean; note: string; stoppedComing: boolean; saved: boolean;
   joinDate: string; lastWorkingDate: string | null; presentEquivalent: number; paidLeaveMarked: number;
 };
 type Loaded = { status: string; editable: boolean; attendanceStatus: string | null; year: number; month: number; paidDaysRule: string; holidays: string[]; suggestedHolidays: string[]; paidDaysTable: TableRow[] | null; previousTable: { month: string; table: TableRow[] } | null; rows: Row[] };
@@ -165,7 +166,7 @@ export function PayrollInputs({ periodId, monthLabel, refreshKey, flash, onSaved
           const extraCell = <span><input type="number" min="0" max="31" step="0.5" value={d.extraUnpaidDays} disabled={!editable || d.noSalary} onChange={event => set(row.employeeId, { extraUnpaidDays: event.target.value })} aria-label={`Extra unpaid days for ${row.name}`} /></span>;
           const rest = <>
             <span><input type="number" min="0" step="0.5" value={d.overtimeHours} disabled={!editable || d.noSalary} onChange={event => set(row.employeeId, { overtimeHours: event.target.value })} aria-label={`Overtime hours for ${row.name}`} /></span>
-            <span><input type="number" min="0" step="1" value={d.advanceDeducted} disabled={!editable || d.noSalary} onChange={event => set(row.employeeId, { advanceDeducted: event.target.value })} aria-label={`Advance deducted for ${row.name}`} /></span>
+            <span><input type="number" min="0" step="1" value={d.advanceDeducted} disabled={!editable || d.noSalary} onChange={event => set(row.employeeId, { advanceDeducted: event.target.value })} aria-label={`Advance deducted for ${row.name}`} />{row.advanceBalance ? <small className="advance-owes">Owes {Math.round(row.advanceBalance).toLocaleString("en-IN")}</small> : null}{advanceWarnings({ balance: row.advanceBalance || 0, typed: Number(d.advanceDeducted || 0) }).map(text => <small className="advance-warn" key={text}>{text}</small>)}</span>
             <span><label className="salary-check"><input type="checkbox" checked={d.noSalary} disabled={!editable} onChange={event => set(row.employeeId, { noSalary: event.target.checked })} /> Pay nothing</label>{row.stoppedComing && <small className="warn">Stopped coming</small>}</span>
             <span><input value={d.note} maxLength={300} disabled={!editable} onChange={event => set(row.employeeId, { note: event.target.value })} placeholder="Optional" aria-label={`Note for ${row.name}`} /></span></>;
           return <div className={`tr ${d.noSalary ? "no-salary" : ""}`} key={row.employeeId}>
