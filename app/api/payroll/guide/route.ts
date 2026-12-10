@@ -35,7 +35,7 @@ export async function GET(request: Request) {
     let totals = { people: 0, gross: 0, deductions: 0, net: 0 };
     let flags: ReturnType<typeof flagResults> = [];
     if (period) {
-      const results = await sql<{ employee_code: string; employee_name: string; payable_days: number; gross_earnings: number; deductions: number; net_pay: number; prior_net: number | null }[]>`SELECT e.employee_code, concat_ws(' ', e.first_name, e.last_name) AS employee_name, r.payable_days, r.gross_earnings, r.deductions, r.net_pay,
+      const results = await sql<{ employee_code: string; employee_name: string; payable_days: number; gross_earnings: number; deductions: number; net_pay: number; prior_net: number | null; advance: number | null }[]>`SELECT e.employee_code, concat_ws(' ', e.first_name, e.last_name) AS employee_name, r.payable_days, r.gross_earnings, r.deductions, r.net_pay, (r.calculation_trace->'context'->>'ADVANCE_ADJUSTED')::numeric AS advance,
           (SELECT r2.net_pay FROM payroll_results r2 JOIN payroll_periods p2 ON p2.id=r2.payroll_period_id WHERE r2.employee_id=r.employee_id AND p2.period_month<${start}::date ORDER BY p2.period_month DESC LIMIT 1) AS prior_net
         FROM payroll_results r JOIN employees e ON e.id=r.employee_id WHERE r.payroll_period_id=${period.id}::uuid ORDER BY e.employee_code`;
       totals = results.reduce((sum, row) => ({ people: sum.people + 1, gross: sum.gross + Number(row.gross_earnings || 0), deductions: sum.deductions + Number(row.deductions || 0), net: sum.net + Number(row.net_pay || 0) }), totals);

@@ -51,6 +51,8 @@ test("remarks: how the days are made up, then anything unusual", () => {
   assert.equal(remarkFor(tableRow, "2026-11-01"), "20 + 5 Sun + 2 Hol + 1 paid leave - 1 cut = 27");
   const joined = { ...tableRow, date_joined: "2026-11-12", last_working_date: "2026-11-20", input_note: "Gave notice", calculation_trace: { ...tableRow.calculation_trace, provenance: { paidDays: { presentDays: 6, sundaysGranted: 0, holidaysGranted: 0, paidLeave: 0 }, salaryInputs: { noSalary: true } } } };
   assert.equal(remarkFor(joined, "2026-11-01"), "6 present · Joined 12 Nov · Left 20 Nov · No salary · Gave notice");
+  const owing = { ...tableRow, calculation_trace: { ...tableRow.calculation_trace, context: { ...tableRow.calculation_trace.context, ADVANCE_BALANCE: 6000, ADVANCE_ADJUSTED: 1000 } } };
+  assert.match(remarkFor(owing, "2026-11-01"), /Advance left 5,000/);
   assert.equal(remarkFor({ ...joined, payable_days: 4, date_joined: "2025-01-01", last_working_date: null, input_note: null, calculation_trace: { ...joined.calculation_trace, provenance: { paidDays: { presentDays: 3, sundaysGranted: 1, holidaysGranted: 0, paidLeave: 0 }, salaryInputs: {} } } }, "2026-11-01"), "3 + 1 Sun = 4");
 });
 test("PDF for companies on the paid-days table: month at a glance, then ONE list with the 12 columns and a signature column", () => {
