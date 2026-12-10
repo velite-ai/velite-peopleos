@@ -21,7 +21,7 @@ export function AgencyCompare({ periodId, company, month, attached, editable, fl
       const response = await fetch("/api/payroll/agency-compare", { method: "POST", body: form });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error?.message || "The sheet could not be compared.");
-      setData(body.data);
+      setData(body.data); if (body.data.links) setLinks(prev => ({ ...body.data.links, ...prev }));
       if (attach) { flash("Sheet attached. Approving the month will set the salary to it."); onChanged(); }
     } catch (error) { flash((error as Error).message); } finally { setBusy(false); }
   }
@@ -62,6 +62,7 @@ export function AgencyCompare({ periodId, company, month, attached, editable, fl
         {onlySheet.map((person: any) => <div className="agency-link" key={person.code}><span>{person.name} ({person.code}) · net ₹{money(person.sheetNet || 0)}</span>
           <select value={links[person.code] || ""} onChange={event => { const next = { ...links }; if (event.target.value) next[person.code] = event.target.value; else delete next[person.code]; setLinks(next); if (file) send(file, next, false); }} aria-label={`Link ${person.name}`}>
             <option value="">Choose…</option>{onlyApp.map((app: any) => <option key={app.code} value={app.code}>{app.name} ({app.code})</option>)}<option value={SKIP}>Leave out: not paid through the app</option></select></div>)}</div>}
+      {data.people.filter((person: any) => person.linked).length > 0 && <p className="guide-ok">Linked to the right staff member: {data.people.filter((person: any) => person.linked).map((person: any) => `${person.name} (${person.code}) = ${person.appName} (${person.appCode})`).join("; ")}. These links are remembered for the next months.</p>}
       {data.people.filter((person: any) => person.status === "skipped").length > 0 && <p className="guide-ok">Left out on purpose: {data.people.filter((person: any) => person.status === "skipped").map((person: any) => `${person.name} (${person.code})`).join(", ")}.</p>}
       {onlyApp.length > 0 && <p className="guide-warn"><b>In the app but not on the sheet:</b> {onlyApp.map((person: any) => `${person.name} (${person.code})`).join(", ")}. They stay as the app calculated.</p>}
       <div className="guide-actions"><button className="secondary" onClick={download}>Download differences (Excel)</button>{editable && file && <button className="primary" disabled={busy || data.issues.length > 0 || onlySheet.length > 0} title={onlySheet.length ? "Link or leave out the people listed above first" : data.issues.length ? "Sort out the issues above first" : undefined} onClick={() => send(file, links, true)}>{attached ? "Replace the attached sheet" : "Use this sheet when I approve"}</button>}</div>

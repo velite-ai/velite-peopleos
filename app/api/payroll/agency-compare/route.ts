@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { apiError, fail, ok, requireApiUser } from "@/lib/api";
 import { db } from "@/lib/database";
-import { checkAgencySheet, compareAgency, parseAgencySheet } from "@/lib/agency-sheet-rules.mjs";
+import { checkAgencySheet, compareAgency, parseAgencySheet, SKIP } from "@/lib/agency-sheet-rules.mjs";
 import { extractPdfText, textWidth } from "@/lib/pdf-text.mjs";
 
 // The outsourced agency's salary + wages register (PDF) for one salary month (CLAUDE.md sections 54 and 55).
@@ -25,6 +25,12 @@ async function loadAppRows(sql: Sql, periodId: string) {
       coalesce((r.calculation_trace->'provenance'->'agencySheet'->>'adopted')::boolean, false) AS adopted
     FROM payroll_results r JOIN employees e ON e.id=r.employee_id WHERE r.payroll_period_id=${periodId}::uuid ORDER BY e.employee_code`;
   return results.map(row => ({ code: row.code, name: row.name, days: Number(row.days), gross: Number(row.gross), deductions: Number(row.deductions), net: Number(row.net), pf: Number(row.pf || 0), esi: Number(row.esi || 0), lwf: Number(row.lwf || 0), advance: Number(row.advance || 0) }));
+}
+
+// Links remembered for this company: sheet code -> the staff code in the app (only people who are in this month's results are used).
+async function rememberedLinks(sql: Sql, businessHeadId: string): Promise<Record<string, string>> {
+  const rows = await sql<{ sheet_code: string; code: string }[]>`SELECT l.sheet_code, e.employee_code AS code FROM agency_sheet_links l JOIN employees e ON e.id=l.employee_id WHERE l.business_head_id=${businessHeadId}::uuid`;
+  return Object.fromEntries(rows.map(row => [row.sheet_code, row.code]));
 }
 
 export async function POST(request: Request) {
@@ -51,7 +57,8 @@ export async function POST(request: Request) {
     const issues: string[] = checkAgencySheet(parsed);
     const appRows = await loadAppRows(sql, period.id);
     if (!appRows.length) return fail("This salary month has not been calculated yet. Calculate it first, then compare.", 409);
-    const comparison = compareAgency(parsed.rows, appRows, links);
+    const effectiveLinks = { ...(await rememberedLinks(sql, period.business_head_id)), ...links };
+    const comparison = compareAgency(parsed.rows, appRows, effectiveLinks);
     const matched = comparison.summary.same + comparison.summary.different;
     const counted = parsed.rows.length - comparison.summary.skipped;
     if (counted > 0 && matched < counted / 2) issues.push(`Only ${matched} of the ${counted} people on the sheet match this company's staff. Is this the right company and month?`);
@@ -59,12 +66,18 @@ export async function POST(request: Request) {
     if (attach) {
       if (issues.length) return fail(`The sheet cannot be attached until this is sorted out: ${issues[0]}`, 409);
       await sql`INSERT INTO payroll_agency_sheets (payroll_period_id,file_name,file_sha256,rows,links,summary,uploaded_by,uploaded_at)
-                VALUES (${period.id}::uuid,${file.name.slice(0, 200)},${createHash("sha256").update(bytes).digest("hex")},${JSON.stringify(parsed.rows)}::jsonb,${JSON.stringify(links)}::jsonb,${JSON.stringify(comparison.summary)}::jsonb,${user.id}::uuid,now())
+                VALUES (${period.id}::uuid,${file.name.slice(0, 200)},${createHash("sha256").update(bytes).digest("hex")},${JSON.stringify(parsed.rows)}::jsonb,${JSON.stringify(effectiveLinks)}::jsonb,${JSON.stringify(comparison.summary)}::jsonb,${user.id}::uuid,now())
                 ON CONFLICT (payroll_period_id) DO UPDATE SET file_name=EXCLUDED.file_name,file_sha256=EXCLUDED.file_sha256,rows=EXCLUDED.rows,links=EXCLUDED.links,summary=EXCLUDED.summary,uploaded_by=EXCLUDED.uploaded_by,uploaded_at=now()`;
-      await sql`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,after_data,reason) VALUES (${user.id}::uuid,'payroll.agency_sheet_attached','payroll_period',${period.id}::uuid,${period.business_head_id}::uuid,${JSON.stringify({ file: file.name, people: parsed.rows.length, links, summary: comparison.summary })}::jsonb,'Agency sheet attached to the salary month')`;
+      // remember the links the user chose (not "leave out", which is only for this month) so next month they are found by themselves
+      for (const [sheetCode, staffCode] of Object.entries(links)) {
+        if (staffCode === SKIP) continue;
+        const [employee] = await sql<{ id: string }[]>`SELECT id FROM employees WHERE business_head_id=${period.business_head_id}::uuid AND employee_code=${staffCode}`;
+        if (employee) await sql`INSERT INTO agency_sheet_links (business_head_id,sheet_code,employee_id,created_by,updated_at) VALUES (${period.business_head_id}::uuid,${sheetCode},${employee.id}::uuid,${user.id}::uuid,now()) ON CONFLICT (business_head_id,sheet_code) DO UPDATE SET employee_id=EXCLUDED.employee_id,created_by=EXCLUDED.created_by,updated_at=now()`;
+      }
+      await sql`INSERT INTO audit_events (actor_user_id,action,entity_type,entity_id,business_head_id,after_data,reason) VALUES (${user.id}::uuid,'payroll.agency_sheet_attached','payroll_period',${period.id}::uuid,${period.business_head_id}::uuid,${JSON.stringify({ file: file.name, people: parsed.rows.length, links: effectiveLinks, summary: comparison.summary })}::jsonb,'Agency sheet attached to the salary month')`;
       attached = true;
     }
-    return ok({ company: period.company, month: period.period_month.slice(0, 7), periodStatus: period.status, issues, printed: parsed.printed, attached, fileName: file.name, ...comparison });
+    return ok({ company: period.company, month: period.period_month.slice(0, 7), periodStatus: period.status, issues, printed: parsed.printed, attached, fileName: file.name, links: effectiveLinks, ...comparison });
   } catch (error) { return apiError(error); }
 }
 
