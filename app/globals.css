@@ -525,3 +525,7 @@ main[data-area="diwali-gifts"]{page:diwali}
 
 /* Leave with Wages record: one row per person, one column per month of the financial year */
 .lww-scroll{overflow-x:auto;padding:0 0 8px}.lww-table{border-collapse:collapse;width:100%;min-width:1100px;font-size:15px}.lww-table th,.lww-table td{padding:9px 10px;border-bottom:1px solid #e4e9e5;text-align:left;vertical-align:middle}.lww-table th{background:var(--c,#f2f6f3);font-size:13px;white-space:nowrap}.lww-table .num{text-align:right;white-space:nowrap}.lww-table small{display:block;color:#4d5a53;font-size:12px}.lww-table tfoot td{font-weight:700;background:#f2f6f3}
+
+/* Agency sheet check inside the Salary guide */
+.agency-details{margin:0 0 12px;border:1px solid #d9e2dc;border-radius:10px;background:#fff}.agency-details>summary{cursor:pointer;padding:10px 14px;font-weight:700;font-size:15px}.agency-compare{padding:4px 14px 14px}.agency-upload{display:inline-block;cursor:pointer}.agency-upload input{position:absolute;opacity:0;width:1px;height:1px}.agency-upload .secondary{display:inline-flex;align-items:center;height:40px;padding:0 16px}.agency-file{margin-left:10px;color:#4d5a53}
+.agency-table{margin:8px 0 12px;border:1px solid #e0e6e2;border-radius:8px;overflow-x:auto}.agency-table .tr{grid-template-columns:2fr 1.6fr 1fr 1fr 1fr;gap:10px;min-width:640px}.agency-table small{display:block;color:#4d5a53;font-size:12px}

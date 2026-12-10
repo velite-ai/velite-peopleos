@@ -3,6 +3,7 @@
    Everything it does goes through the normal attendance / payroll APIs (same checks and audit entries as the buttons elsewhere). Super Administrator only. */
 /* eslint-disable react-hooks/set-state-in-effect */
 
+import { AgencyCompare } from "./agency-compare";
 import { useCallback, useEffect, useState } from "react";
 import { defaultGuideMonth, defaultPayDate, guideSteps, monthEnd, type Flag, type GuideStepKey } from "@/lib/salary-guide-rules";
 
@@ -79,7 +80,7 @@ export function PayrollGuide({ businessHeadId, periods, refreshKey, flash, onCha
       <button className="primary" disabled={busy || !payDate} onClick={startMonth}>{busy ? "Working…" : `Start ${monthName(month)}`}</button>
     </>;
     if (key === "inputs") return <>
-      <p>{guide.paidDaysRule === "velite_table" ? <>National holidays added: <b>{period?.holidays ?? 0}</b> · Paid-days table: <b>{period?.tableTyped ? "typed for this month" : "automatic"}</b>. </> : null}Fill paid leave, overtime and advances in <b>Salary inputs</b> below, press Save there, then calculate.</p>
+      <p>{guide.paidDaysRule === "velite_table" ? <>National holidays added: <b>{period?.holidays ?? 0}</b> · Paid-days table: <b>{period?.tableTyped ? "typed for this month" : "automatic"}</b>. </> : null}Fill paid leave, overtime and advances in <b>Salary inputs</b> below, press Save there, then calculate.{guide.paidDaysRule !== "velite_table" ? " After calculating you can upload the agency's sheet at the next step to compare." : ""}</p>
       {guide.missingPay.length > 0 && <p className="guide-warn"><b>{guide.missingPay.length} without a pay record:</b> {names(guide.missingPay)}. Add their pay under Staff → Pay, PF &amp; bank → Compensation history, or they will have no salary line.</p>}
       <div className="guide-actions"><button className="secondary" onClick={goToInputs}>Go to Salary inputs ↓</button><button className="primary" disabled={busy} onClick={calculate}>{busy ? "Working…" : "Calculate payroll"}</button></div>
     </>;
@@ -87,10 +88,11 @@ export function PayrollGuide({ businessHeadId, periods, refreshKey, flash, onCha
       <p><b>{guide.totals.people}</b> people · gross <b>{money(guide.totals.gross)}</b> · deductions <b>{money(guide.totals.deductions)}</b> · take-home <b>{money(guide.totals.net)}</b></p>
       {guide.paidDaysRule === "velite_table" && period && <p className="guide-table-used">Paid-days table used: <b>{period.tableText}</b></p>}
       {guide.flags.length > 0 ? <div className="guide-warn"><b>Please look at these {guide.flags.length} {guide.flags.length === 1 ? "person" : "people"} first:</b><ul>{guide.flags.slice(0, 12).map(flag => <li key={flag.code}>{flag.name} ({flag.code}) — {flag.reason}</li>)}</ul>{guide.flags.length > 12 && <small>…and {guide.flags.length - 12} more in the register below.</small>}</div> : <p className="guide-ok">Nobody stands out: everyone has days paid and no big change from last month.</p>}
+      {guide.paidDaysRule !== "velite_table" && period && <details className="agency-details"><summary>Check against the agency&apos;s sheet</summary><AgencyCompare periodId={period.id} company={guide.company} month={guide.month} flash={flash} /></details>}
       {period?.inputsChanged && <p className="guide-warn"><b>The salary inputs, holidays or paid-days table were changed after the last calculation.</b> The register below does not show them yet. Press <b>Calculate again</b> before approving.</p>}
       <div className="guide-actions"><button className="secondary" onClick={goToInputs}>Change salary inputs</button><button className={period?.inputsChanged ? "primary" : "secondary"} disabled={busy} onClick={calculate}>Calculate again</button><button className="primary" disabled={busy || !!period?.inputsChanged} title={period?.inputsChanged ? "Calculate again first" : undefined} onClick={approve}>{busy ? "Working…" : "Approve salary"}</button></div>
     </>;
-    if (key === "lock") return <><p>Approved. Locking freezes the figures and makes each person&apos;s payslip.</p>{guide.paidDaysRule === "velite_table" && period && <p className="guide-table-used">Paid-days table used: <b>{period.tableText}</b></p>}<div className="guide-actions"><button className="secondary" disabled={busy} onClick={sendBack}>Send back to change inputs</button><button className="primary" disabled={busy} onClick={lock}>{busy ? "Working…" : "Lock salary"}</button></div></>;
+    if (key === "lock") return <><p>Approved. Locking freezes the figures and makes each person&apos;s payslip.</p>{guide.paidDaysRule === "velite_table" && period && <p className="guide-table-used">Paid-days table used: <b>{period.tableText}</b></p>}{guide.paidDaysRule !== "velite_table" && period && <details className="agency-details"><summary>Check against the agency&apos;s sheet</summary><AgencyCompare periodId={period.id} company={guide.company} month={guide.month} flash={flash} /></details>}<div className="guide-actions"><button className="secondary" disabled={busy} onClick={sendBack}>Send back to change inputs</button><button className="primary" disabled={busy} onClick={lock}>{busy ? "Working…" : "Lock salary"}</button></div></>;
     return <><p>Locked: take-home total <b>{money(guide.totals.net)}</b>. After the bank payment is made, mark it as paid.</p><button className="primary" disabled={busy} onClick={markPaid}>{busy ? "Working…" : "Mark as paid"}</button></>;
   }
 
