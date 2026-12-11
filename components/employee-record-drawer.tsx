@@ -72,6 +72,7 @@ export function EmployeeRecordDrawer({ person, people, heads = [], canChangeComp
   const docInput = useRef<HTMLInputElement>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [companyOpen, setCompanyOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const photoInput = useRef<HTMLInputElement>(null);
   const photoChanged = useRef(false);
   const closeRecord = useCallback(() => { onClose(); if (photoChanged.current) onPhotoChanged?.(); }, [onClose, onPhotoChanged]);
@@ -212,7 +213,7 @@ export function EmployeeRecordDrawer({ person, people, heads = [], canChangeComp
             </RecordCard>
             <RecordCard wide title="People who report to this person" subtitle={record?.directReports?.length ? `${record.directReports.length} ${record.directReports.length === 1 ? "person reports" : "people report"} directly to ${employee.first_name}. Reporting lines can cross companies.` : "Direct reports, from any company"}>{record?.directReports?.length ? <div className="direct-reports">{record.directReports.map((item: any) => <div key={item.id}><b>{item.name}</b><span>{[item.employee_code, item.position, item.business_head !== employee.business_head ? item.business_head : null].filter(Boolean).join(" · ")}</span></div>)}</div> : <Unavailable text="No one reports to this person yet. Set it in the other person's record: Edit employment → Reporting manager." />}</RecordCard>
             <RecordCard title="Work contact"><DefinitionGrid values={[["Work email", employee.work_email], ["Work phone", employee.phone], ["Record created", dateOnly(employee.created_at)], ["Last updated", dateOnly(employee.updated_at)]]} /></RecordCard>
-            {canChangeCompany && employee.status !== "archived" && <RecordCard title="Company" subtitle={`Currently ${employee.business_head}`} action="Change company" onAction={() => setCompanyOpen(true)}><Unavailable text="Use this only to correct a company entered by mistake. Attendance and other personal records move with the person." /></RecordCard>}
+            {canChangeCompany && employee.status !== "archived" && <RecordCard title="Company" subtitle={`Currently ${employee.business_head}`} action={["probation", "active", "notice_period"].includes(employee.status) ? "Transfer to another company" : "Change company"} onAction={() => ["probation", "active", "notice_period"].includes(employee.status) ? setTransferOpen(true) : setCompanyOpen(true)}><Unavailable text={["probation", "active", "notice_period"].includes(employee.status) ? "Transfer: the person moves to another company from the 1st of a month. Their earlier months stay in this company." : "Use this only to correct a company entered by mistake."} />{["probation", "active", "notice_period"].includes(employee.status) && <p className="company-correct-link">Entered under the wrong company by mistake? <button type="button" className="linklike" onClick={() => setCompanyOpen(true)}>Correct the company</button></p>}</RecordCard>}
             {employee.status === "archived" ? <RecordCard title="Restore to People" subtitle="This employee was removed from People. Restoring brings them back to the staff list with their earlier status." action="Restore employee" onAction={restoreEmployee}><Unavailable text="Payroll, attendance and audit history were kept. Anyone who reported to this person will need a new reporting manager. This action is audited." /></RecordCard> : <RecordCard title="Remove from People" subtitle="Hides the employee from active directories while preserving payroll, attendance and audit history" action="Delete employee" danger onAction={() => setForm("delete")}><Unavailable text="Use this only when an employee record should no longer appear in People. This action is audited." /></RecordCard>}
           </div>}
           {tab === "personal" && <div className="record-grid">
@@ -262,9 +263,65 @@ export function EmployeeRecordDrawer({ person, people, heads = [], canChangeComp
         </>}
       </div>
     </section>
+    {transferOpen && employee && <TransferCompanyModal employeeId={person.id} name={[employee.first_name, employee.last_name].filter(Boolean).join(" ")} current={employee.business_head} currentId={employee.business_head_id} heads={heads} onClose={() => setTransferOpen(false)} onMoved={(message: string) => { setTransferOpen(false); flash(message); onMoved?.(); }} />}
     {companyOpen && employee && <ChangeCompanyModal employeeId={person.id} name={[employee.first_name, employee.last_name].filter(Boolean).join(" ")} current={employee.business_head} currentId={employee.business_head_id} heads={heads} onClose={() => setCompanyOpen(false)} onMoved={() => { setCompanyOpen(false); flash("Company corrected."); onMoved?.(); }} />}
     {form && employee && <EmployeeRecordForm kind={form} revision={form === "compensation" ? payEdit : null} employee={employee} personal={personal} sensitive={sensitive} catalogue={catalogue || []} cycles={cycles || []} people={people} departments={departments} onClose={() => setForm(null)} onSaved={() => { const removed=form === "delete"; setForm(null); if(removed){flash("Employee removed from People. Historical HR records were preserved.");onDeleted();return;} setRefresh(value => value + 1); onChanged(); flash(form === "resignation" ? "Resignation recorded. The person is now in their notice period, and the exit steps are under More › Leaving." : "Saved."); }} />}
   </div>;
+}
+
+type TransferPreview = { from: string; to: string; blockers: string[]; warnings: string[]; suggestedCode: string; currentCode: string; canMove: boolean };
+const firstOfMonth = () => { const now = new Date(Date.now() + 5.5 * 3600 * 1000); return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`; };
+const monthLabel = (value: string) => value ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`)) : "";
+
+// Moves a working person to another company from the 1st of a month. Earlier months stay in the old company.
+function TransferCompanyModal({ employeeId, name, current, currentId, heads, onClose, onMoved }: { employeeId: string; name: string; current: string; currentId: string; heads: { id: string; name: string }[]; onClose: () => void; onMoved: (message: string) => void }) {
+  const [target, setTarget] = useState(""); const [date, setDate] = useState(firstOfMonth()); const [department, setDepartment] = useState("");
+  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]); const [code, setCode] = useState(""); const [reason, setReason] = useState("");
+  const [preview, setPreview] = useState<TransferPreview | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const options = heads.filter(head => head.id !== currentId);
+  async function call(body: object) {
+    const response = await fetch(`/api/employees/${encodeURIComponent(employeeId)}/transfer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return requiredData(response);
+  }
+  async function check(next: { target?: string; date?: string; department?: string; code?: string }) {
+    const t = next.target ?? target, d = next.date ?? date, dep = next.department ?? department, c = next.code ?? code;
+    if (!t) return;
+    setError("");
+    try {
+      const result = await call({ businessHeadId: t, effectiveDate: d, departmentId: dep || null, newCode: c || undefined, reason: "Preview of a company transfer", dryRun: true }) as TransferPreview;
+      setPreview(result); if (next.target !== undefined || !code) setCode(prev => prev || result.suggestedCode || result.currentCode);
+    } catch (problem) { setError((problem as Error).message); setPreview(null); }
+  }
+  async function choose(id: string) {
+    setTarget(id); setPreview(null); setDepartment(""); setDepartments([]); setCode("");
+    if (!id) return;
+    try { const response = await fetch(`/api/departments?businessHeadId=${encodeURIComponent(id)}`); const body = await response.json(); setDepartments(body.data || []); } catch { /* the list stays empty */ }
+    await check({ target: id, department: "", code: "" });
+  }
+  async function submit() {
+    setBusy(true); setError("");
+    try { const done = await call({ businessHeadId: target, effectiveDate: date, departmentId: department || null, newCode: code || undefined, reason }) as { to: string; effectiveDate: string; employeeCode: string };
+      onMoved(`${name} now belongs to ${done.to} from ${monthLabel(done.effectiveDate)} (staff code ${done.employeeCode}).`); }
+    catch (problem) { setError((problem as Error).message); setBusy(false); }
+  }
+  const targetName = options.find(head => head.id === target)?.name || "…";
+  return <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="transfer-company-title">
+    <div className="modal-head"><div><span className="eyebrow">{name}</span><h2 id="transfer-company-title">Transfer to another company</h2></div><button onClick={onClose} aria-label="Close">×</button></div>
+    <div className="form-grid">
+      <p className="span-two">Now in <b>{current}</b>. From the date you choose, {name} belongs to the new company. Attendance, salary and payslips of the earlier months stay in {current}.</p>
+      <label className="span-two">New company<select value={target} onChange={event => choose(event.target.value)}><option value="">Choose the company…</option>{options.map(head => <option key={head.id} value={head.id}>{head.name}</option>)}</select></label>
+      <label>Takes effect on (1st of a month)<input type="date" value={date} onChange={event => { setDate(event.target.value); check({ date: event.target.value }); }} /></label>
+      <label>Department in the new company<select value={department} onChange={event => { setDepartment(event.target.value); check({ department: event.target.value }); }}><option value="">Choose later</option>{departments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label className="span-two">Staff code in the new company<input value={code} onChange={event => setCode(event.target.value)} onBlur={() => check({ code })} placeholder={preview?.suggestedCode || preview?.currentCode || ""} />
+        <small>Current code {preview?.currentCode || ""}. The suggested code is the next number in the new company. Keep the old code by typing it here.</small></label>
+      {preview && preview.blockers.length > 0 && <div className="form-error span-two"><b>This cannot be done yet:</b><ul>{preview.blockers.map(item => <li key={item}>{item}</li>)}</ul></div>}
+      {preview && preview.warnings.map(item => <p key={item} className="company-warning span-two">{item}</p>)}
+      {preview?.canMove && <p className="span-two company-preview">{name} moves from {current} to {preview.to} on {monthLabel(date)}. Their pay record, documents, advance balance and reporting manager stay with them. The work location, legal entity, cost centre and job position are cleared and can be set again.</p>}
+      {preview?.canMove && <label className="span-two">Reason<input value={reason} onChange={event => setReason(event.target.value)} placeholder="For example Shifted to Velite Sciences" /></label>}
+      {error && <div className="form-error span-two">{error}</div>}
+      <div className="modal-actions span-two"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !preview?.canMove || reason.trim().length < 5} onClick={submit}>{busy ? "Moving…" : `Transfer to ${targetName}`}</button></div>
+    </div>
+  </section></div>;
 }
 
 type MovePreview = { from: string; to: string; moves: { label: string; count: number }[]; blocked: string[]; warnings: string[]; canMove: boolean; kept: { reportingManager: string | null; directReports: number }; cleared: { department: { was: string; now: string | null } | null; companyDetails: boolean } };
